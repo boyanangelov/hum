@@ -1,7 +1,7 @@
 
 import Foundation
 
-// Usage: hum-render <mode 0-3> <track 0-4> <nature 0-10> <seconds> <out.wav>
+// Usage: hum-render <mode 0-3> <track 0-6> <nature 0-12> <seconds> <out.wav>
 // Env: VOL, MUSIC, NATURE, NOISE (0...1). SCHEDULE="t play;t mode N;t track N;t nature N;..."
 // replays setting changes at the given times in seconds (starts paused if it has a play event). Renders offline to 16-bit WAV and prints
 // levels and render speed.
@@ -23,6 +23,20 @@ synth.musicLevel = env("MUSIC", 1)
 synth.natureLevel = env("NATURE", 0.6)
 synth.isPlaying = true
 synth.fadeSeconds = 0.5
+// Real recordings: load the selected scene and any scene a SCHEDULE switches to (CAFE_FILE is unused now).
+// Set SAMPLES=0 to hear the synthesized fallbacks instead.
+if ProcessInfo.processInfo.environment["SAMPLES"] != "0" {
+    var scenes = Set([nature])
+    for e in (ProcessInfo.processInfo.environment["SCHEDULE"] ?? "").split(separator: ";") {
+        let p = e.split(separator: " ")
+        if p.count == 3, p[1] == "nature", let n = Int(p[2]), let sc = NatureSound(rawValue: n) { scenes.insert(sc) }
+    }
+    for sc in scenes {
+        guard let name = sc.sampleName,
+              let c = SceneSample.load(url: URL(fileURLWithPath: "Assets/\(name).m4a")) else { continue }
+        synth.setSceneSample(sc, c)
+    }
+}
 synth.ambience = env("NOISE", 0.15)
 synth.volume = env("VOL", 0.7)
 

@@ -40,7 +40,6 @@ public final class Synth: @unchecked Sendable {
     private static let triad = [0, 2, 4]
     private static let melodyOffsets = [0, 1, 2, 4]
     private static let degreeWeights: [Double] = [3, 2, 1, 3, 2.5, 2.5, 1]
-    private static let pianoPattern = [0, 2, 1, 3, 2, 1, 3, 2]
 
     // MARK: State
 
@@ -68,6 +67,14 @@ public final class Synth: @unchecked Sendable {
     private var phraseDensity = 1.0
     private var melodyIndex = 4
     private var arpIndex = 0
+    // Variety state: rotated every few bars / chords (see newBar, nextChord)
+    private var drumVariant = 0, arpPattern = 0, pianoFigure = 0
+    private var fillBar = false
+    // Key drift: position on the circle of fifths relative to the mode's home key
+    private var keyStep = 0
+    private var barsUntilModulation = 0
+    private var sessionPending = true
+    private var wasPlaying = false
     private let melody: UnsafeMutablePointer<Double>
     private var melodyCount = 0
     private let chord: UnsafeMutablePointer<Double>   // 4 chord-tone frequencies, ascending
@@ -166,6 +173,13 @@ public final class Synth: @unchecked Sendable {
         chord.deallocate(); warmTable.deallocate()
     }
 
+    /// Provide a recording for a nature scene (loaded by the host app). Until then the scene
+    /// uses its synthesized version (Café is silent).
+    public func setSceneSample(_ scene: NatureSound, _ sample: SceneSample) { natureGen.setSample(scene, sample) }
+    /// Free a scene's recording. Only call for a scene that is no longer selected.
+    public func releaseSceneSample(_ scene: NatureSound) { natureGen.releaseSample(scene) }
+    public func hasSceneSample(_ scene: NatureSound) -> Bool { natureGen.hasSample(scene) }
+
     // MARK: Render
 
     public func render(frames: Int, left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>) {
@@ -177,9 +191,13 @@ public final class Synth: @unchecked Sendable {
         let musicTarget = clamp(musicLevel)
         let natureGain = clamp(natureLevel) * clamp(natureLevel)
         let natureTarget = nature
+        natureGen.eventLevel = mode == .sleep ? 0 : (mode == .meditate ? 0.5 : 1)
         let amb = clamp(ambience)
         let gainTarget = isPlaying ? 1.0 : 0.0
         let gainStep = 1.0 / max(0.01, fadeSeconds) / sampleRate
+        // Fresh key and patterns whenever playback starts from silence.
+        if isPlaying && !wasPlaying && masterGain < 0.001 { sessionPending = true }
+        wasPlaying = isPlaying
 
         // Glide per buffer (time constants of a few seconds).
         let k = 1 - exp(-Double(frames) / (3.0 * sampleRate))
@@ -375,7 +393,7 @@ public final class Synth: @unchecked Sendable {
 
     private func tick() {
         // Switch mode/track right away instead of waiting for the next chord boundary.
-        if mode != activeMode || track != activeTrack { step = 0 }
+        if mode != activeMode || track != activeTrack || sessionPending { step = 0 }
         if step % (16 * tp.chordBars) == 0 { nextChord() }
         let s = step % 16
         if s == 0 { newBar() }
@@ -400,6 +418,12 @@ public final class Synth: @unchecked Sendable {
 
     private func newBar() {
         barCount += 1
+        if barCount % 4 == 0 {
+            drumVariant = Int.random(in: 0..<DrumPatterns.variantCount, using: &rng)
+            let a = Int.random(in: 0..<ArpPatterns.orders.count, using: &rng)
+            if a != arpPattern { arpPattern = a; arpIndex = 0 }
+        }
+        fillBar = barCount % 4 == 3 && rng.nextUnit() < 0.45   // short fill into the next phrase
         if drumsMutedBars > 0 { drumsMutedBars -= 1 }
         else if tp.drums != .none && barCount % 8 == 0 && rng.nextUnit() < 0.3 {
             drumsMutedBars = 2   // occasional breakdown
@@ -407,29 +431,51 @@ public final class Synth: @unchecked Sendable {
     }
 
     private func nextChord() {
-        if activeMode != mode || activeTrack != track {
+        if activeMode != mode || activeTrack != track || sessionPending {
+            if sessionPending {
+                // New session: random home position (never in Sleep) and fresh patterns.
+                keyStep = mode == .sleep ? 0 : Int.random(in: -1...1, using: &rng)
+                drumVariant = Int.random(in: 0..<DrumPatterns.variantCount, using: &rng)
+                arpPattern = Int.random(in: 0..<ArpPatterns.orders.count, using: &rng)
+                arpIndex = 0
+                sessionPending = false
+            } else if mode == .sleep {
+                keyStep = 0
+            }
             activeMode = mode
             activeTrack = track
             tp = track.params
             let p = mode.params
             scale = p.scale
-            rootMidi = p.rootMidi
+            rootMidi = p.rootMidi + Self.keyOffset(keyStep)
+            barsUntilModulation = modulationInterval()
             chordDegree = 0
             drumsMutedBars = 0
         } else {
             chordDegree = pickNextDegree()
+            barsUntilModulation -= tp.chordBars
+            if barsUntilModulation <= 0 && activeMode != .sleep {
+                // Modulate by a fifth: six of seven scale notes stay shared with the old key.
+                keyStep += keyStep >= 2 ? -1 : (keyStep <= -2 ? 1 : (rng.nextUnit() < 0.5 ? -1 : 1))
+                rootMidi = mode.params.rootMidi + Self.keyOffset(keyStep)
+                barsUntilModulation = modulationInterval()
+            }
         }
         if Int.random(in: 0..<4, using: &rng) == 0 {
             phraseDensity = 0.35 + rng.nextUnit()
         }
+        pianoFigure = Int.random(in: 0..<PianoPatterns.figures.count, using: &rng)
 
         for v in 0..<Self.padCount where pads[v].active { pads[v].target = 0 }
 
         // Chord tones: root, 3rd, 5th plus 7th or 9th, voiced into a mid register.
         let extra = rng.nextUnit() < 0.5 ? 6 : 8
+        // Occasionally suspend the chord (4th instead of 3rd) for a more open sound.
+        let sus = activeMode != .sleep && rng.nextUnit() < 0.15
         let low = rootMidi + 2, high = rootMidi + 17
         for k in 0..<4 {
-            var m = noteMidi(chordDegree + (k < 3 ? Self.triad[k] : extra))
+            let degreeOffset = k == 1 && sus ? 3 : (k < 3 ? Self.triad[k] : extra)
+            var m = noteMidi(chordDegree + degreeOffset)
             while m < low { m += 12 }
             while m >= high { m -= 12 }
             let f = midiToHz(Double(m))
@@ -438,12 +484,13 @@ public final class Synth: @unchecked Sendable {
         }
         sortAscending(chord, 4)
 
-        bassTarget = midiToHz(Double(rootMidi - 12 + scale[chordDegree]))
+        bassTarget = bassHz(chordDegree)
 
         // Melody candidates: chord tones + 9th across two octaves above the pads.
         melodyCount = 0
         for octave in 0..<2 {
             for off in Self.melodyOffsets {
+                if sus && off == 2 { continue }   // would grind against the suspended 4th
                 var m = noteMidi(chordDegree + off)
                 while m < rootMidi + 12 { m += 12 }
                 m += 12 * octave
@@ -497,7 +544,7 @@ public final class Synth: @unchecked Sendable {
         }
         let p: Double = s == 0 ? 1 : (s % 4 == 0 ? 0.45 + pluckDensity : pluckDensity * 0.9)
         guard rng.nextUnit() < p else { return }
-        let idx = Self.pianoPattern[s / 2]
+        let idx = PianoPatterns.figures[pianoFigure][s / 2]
         let f = chord[idx] * (s >= 8 && rng.nextUnit() < 0.3 ? 2 : 1)
         startNote(.piano, f, amp: 0.05 * (0.7 + 0.3 * rng.nextUnit()), tau: 2.6, delay: 0,
                   pan: 0.35 + 0.3 * Double(idx) / 3)
@@ -505,20 +552,26 @@ public final class Synth: @unchecked Sendable {
 
     /// 16th-note arpeggio over the chord, two octaves, up/down.
     private func arpeggiate(_ s: Int) {
-        let cycle = arpIndex % 14
-        let i = cycle < 8 ? cycle : 14 - cycle
+        let order = ArpPatterns.orders[arpPattern]
+        let i = order[arpIndex % order.count]
+        arpIndex += 1
+        if s % 4 != 0 && rng.nextUnit() > ArpPatterns.density[arpPattern] { return }
         let f = chord[i % 4] * (i >= 4 ? 2 : 1)
         startNote(.arp, f, amp: s % 4 == 0 ? 0.045 : 0.03, tau: 0.17, delay: 0,
                   pan: arpIndex % 2 == 0 ? 0.35 : 0.65)
-        arpIndex += 1
     }
 
     private func drums(_ s: Int) {
         let kit = tp.drums.rawValue
         guard kit != 0, drumsMutedBars == 0 else { return }
-        var kv = DrumPatterns.kick[kit][s]
-        var sv = DrumPatterns.snare[kit][s]
-        var hv = DrumPatterns.hat[kit][s]
+        var kv = DrumPatterns.kick[kit][drumVariant][s]
+        var sv = DrumPatterns.snare[kit][drumVariant][s]
+        var hv = DrumPatterns.hat[kit][drumVariant][s]
+        if fillBar && s >= 12 {
+            // Rising snare/hat flurry on the last beat of every fourth bar (sometimes).
+            if tp.drums == .house || s != 13 { sv = max(sv, 0.25 + 0.1 * Double(s - 12)) }
+            if hv == 0 { hv = 0.3 }
+        }
         if tp.drums == .lofi {
             if s == 7 && rng.nextUnit() < 0.25 { kv = 0.5 }      // ghost kick
             if s == 15 && rng.nextUnit() < 0.2 { sv = 0.3 }      // ghost snare
@@ -536,7 +589,7 @@ public final class Synth: @unchecked Sendable {
     }
 
     private func pluckBass(_ s: Int) {
-        let root = midiToHz(Double(rootMidi - 12 + scale[chordDegree]))
+        let root = bassHz(chordDegree)
         var f = 0.0, vel = 1.0
         switch tp.drums {
         case .lofi:
@@ -588,6 +641,25 @@ public final class Synth: @unchecked Sendable {
     }
 
     // MARK: Helpers
+
+    /// Semitone offset of a key `steps` fifths from home, folded into -5...6.
+    private static func keyOffset(_ steps: Int) -> Int {
+        let pc = ((steps * 7) % 12 + 12) % 12
+        return pc > 6 ? pc - 12 : pc
+    }
+
+    /// Bars between key changes: a few minutes in Focus/Relax, much rarer in Meditate.
+    private func modulationInterval() -> Int {
+        let range = activeMode == .meditate ? 100...200 : 40...80
+        return Int.random(in: range, using: &rng)
+    }
+
+    /// Bass note for a chord degree, kept above about A1 so drift never goes subsonic.
+    private func bassHz(_ degree: Int) -> Double {
+        var m = rootMidi - 12 + scale[degree]
+        while m < 33 { m += 12 }
+        return midiToHz(Double(m))
+    }
 
     private func noteMidi(_ idx: Int) -> Int { rootMidi + scale[idx % 7] + 12 * (idx / 7) }
 

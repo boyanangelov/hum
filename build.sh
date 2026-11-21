@@ -7,6 +7,7 @@ cd "$(dirname "$0")"
 APP=build/Hum.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp Assets/*.m4a "$APP/Contents/Resources/"
 
 for arch in arm64 x86_64; do
   swiftc -O -swift-version 5 -parse-as-library \

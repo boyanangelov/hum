@@ -7,7 +7,7 @@ final class Player: ObservableObject {
     @Published private(set) var isPlaying = false
     @Published var mode: Mode { didSet { synth.mode = mode; save() } }
     @Published var track: Track { didSet { synth.track = track; save() } }
-    @Published var nature: NatureSound { didSet { synth.nature = nature; save() } }
+    @Published var nature: NatureSound { didSet { synth.nature = nature; loadSample(nature); save() } }
     @Published var volume: Double { didSet { synth.volume = volume; save() } }
     @Published var musicLevel: Double { didSet { synth.musicLevel = musicLevel; save() } }
     @Published var natureLevel: Double { didSet { synth.natureLevel = natureLevel; save() } }
@@ -54,6 +54,7 @@ final class Player: ObservableObject {
         synth.natureLevel = natureLevel
         synth.intensity = intensity
         synth.ambience = ambience
+        loadSample(nature)
 
         let format = AVAudioFormat(standardFormatWithSampleRate: sr, channels: 2)!
         let s = synth
@@ -96,6 +97,38 @@ final class Player: ObservableObject {
             exit(0)
         default:
             break
+        }
+    }
+
+    // MARK: Nature recordings
+
+    private var sampleRequested = Set<NatureSound>()
+
+    /// Decode the bundled recording for a scene the first time it's needed, off the main thread.
+    /// Only the selected scene stays in memory: the others are freed a few seconds after you move on.
+    private func loadSample(_ scene: NatureSound) {
+        let synth = self.synth
+        if let name = scene.sampleName, !sampleRequested.contains(scene),
+           let url = Bundle.main.url(forResource: name, withExtension: "m4a") {
+            sampleRequested.insert(scene)
+            DispatchQueue.global(qos: .utility).async {
+                guard let sample = SceneSample.load(url: url) else { NSLog("Hum: could not load \(name).m4a"); return }
+                DispatchQueue.main.async { [weak self] in
+                    synth.setSceneSample(scene, sample)
+                    self?.scheduleSampleCleanup()
+                }
+            }
+        }
+        scheduleSampleCleanup()
+    }
+
+    private func scheduleSampleCleanup() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+            guard let self else { return }
+            for scene in NatureSound.allCases where scene != self.nature && self.synth.hasSceneSample(scene) {
+                self.synth.releaseSceneSample(scene)
+                self.sampleRequested.remove(scene)
+            }
         }
     }
 

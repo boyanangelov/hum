@@ -29,14 +29,14 @@ struct MenuView: View {
             }
 
             section("Track", detail: player.track.subtitle)
-            HStack(spacing: 6) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
                 ForEach(Track.allCases) { t in
                     Chip(symbol: t.symbol, title: t.title, selected: player.track == t) { player.track = t }
                 }
             }
 
             section("Nature", detail: player.nature.title)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 6), spacing: 6) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 7), spacing: 6) {
                 ForEach(NatureSound.allCases) { n in
                     Chip(symbol: n.symbol, title: nil, selected: player.nature == n) { player.nature = n }
                         .help(n.title)

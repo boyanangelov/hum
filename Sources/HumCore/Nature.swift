@@ -2,9 +2,13 @@ import Foundation
 
 /// Procedurally synthesized nature soundscapes, with no recordings.
 public enum NatureSound: Int, CaseIterable, Identifiable, Sendable {
-    case none, rain, rainyStreet, ocean, sea, stream, forest, wind, fire, night, train
+    // New cases are appended: raw values are persisted and used by hum-render.
+    case none, rain, rainyStreet, ocean, sea, stream, forest, wind, fire, night, train, storm, cafe
 
     public var id: Int { rawValue }
+
+    /// Name of the bundled loop (without extension), if the scene has a real recording.
+    public var sampleName: String? { self == .none ? nil : "nature_\(rawValue)" }
 
     public var title: String {
         switch self {
@@ -19,6 +23,8 @@ public enum NatureSound: Int, CaseIterable, Identifiable, Sendable {
         case .fire: "Fireplace"
         case .night: "Night"
         case .train: "Old Train"
+        case .storm: "Thunderstorm"
+        case .cafe: "Café"
         }
     }
 
@@ -35,6 +41,8 @@ public enum NatureSound: Int, CaseIterable, Identifiable, Sendable {
         case .fire: "flame"
         case .night: "moon.stars"
         case .train: "tram"
+        case .storm: "cloud.bolt.rain"
+        case .cafe: "cup.and.saucer"
         }
     }
 
@@ -52,6 +60,8 @@ public enum NatureSound: Int, CaseIterable, Identifiable, Sendable {
         case .fire: 1.15
         case .night: 2.3
         case .train: 0.9
+        case .storm: 1.0
+        case .cafe: 1.4
         }
     }
 }
@@ -98,18 +108,38 @@ final class NatureGen {
     // Night
     private var crickets: [Cricket] = []
 
+    // Real recordings (see SceneSample): one looped slot per scene, decoded on demand by the app.
+    // When a scene's slot is filled it replaces the synthesized version; otherwise the synthesis plays.
+    private let slots: UnsafeMutablePointer<SampleSlot>
+
+    // Slow level drift so a scene never sits perfectly still
+    private var drift = 1.0, driftTarget = 1.0, driftTimer = 0
+
+    // Rare events (distant thunder, foghorn, owl, wind howl). Quieter in Meditate, off in Sleep:
+    // `eventLevel` is set by the synth from the current mode.
+    var eventLevel = 1.0
+    private var eventGain = 1.0
+    private var eventMin = 0.0, eventMax = 0.0     // seconds between events; 0 = scene has none
+    private var eventTimer = 0
+    private var eventT = -1, eventDur = 1          // samples into / length of the active event
+    private var eventAmp = 1.0, eventPan = 0.5, eventTau = 3.0, eventFreq = 300.0, eventPhase = 0.0
+    private var eventLP = (0.0, 0.0)
+    private var lump = 0.0, lumpTarget = 0.0, lumpTimer = 0
+
     // Wind state-variable filters
     private var svfL = SVF(), svfR = SVF()
     private var coefCounter = 0
 
     // Precomputed one-pole coefficients
-    private let a300, a400, a500, a600, a2k, a2500, a3k, a7k: Double
+    private let a100, a300, a400, a500, a600, a2k, a2500, a3k, a7k: Double
 
     init(sampleRate: Double) {
         sr = sampleRate
         func a(_ f: Double) -> Double { 1 - exp(-2 * .pi * f / sampleRate) }
-        a300 = a(300); a400 = a(400); a500 = a(500); a600 = a(600)
+        a100 = a(100); a300 = a(300); a400 = a(400); a500 = a(500); a600 = a(600)
         a2k = a(2000); a2500 = a(2500); a3k = a(3000); a7k = a(7000)
+        slots = .allocate(capacity: NatureSound.allCases.count)
+        slots.initialize(repeating: SampleSlot(), count: NatureSound.allCases.count)
         blips = .allocate(capacity: Self.blipCount)
         blips.initialize(repeating: Blip(), count: Self.blipCount)
         crickets = (0..<3).map { i in
@@ -123,7 +153,10 @@ final class NatureGen {
         hornTimer = Int(sampleRate * 10)
     }
 
-    deinit { blips.deallocate() }
+    deinit {
+        for i in 0..<NatureSound.allCases.count { slots[i].l?.deallocate(); slots[i].r?.deallocate() }
+        slots.deallocate(); blips.deallocate()
+    }
 
     // MARK: Per-sample processing
 
@@ -137,6 +170,16 @@ final class NatureGen {
             fade = min(1, fade + 1 / (2.0 * sr))
         }
         guard kind != .none, fade > 0 else { return }
+
+        // A real recording replaces the synthesized scene outright.
+        if slots[kind.rawValue].count > 1 {
+            var l = 0.0, r = 0.0
+            playSample(&l, &r)
+            let g = fade * fade
+            outL += l * g
+            outR += r * g
+            return
+        }
 
         let wl = rng.nextBipolar(), wr = rng.nextBipolar()
         brownL = (brownL + 0.02 * wl) / 1.02
@@ -158,10 +201,13 @@ final class NatureGen {
         case .fire: fire(wl, wr, &l, &r)
         case .night: night(&l, &r)
         case .train: train(pl, pr, &l, &r)
+        case .storm: storm(pl, pr, &l, &r)
+        case .cafe: break   // recording only; silent until it has loaded
         }
         renderBlips(&l, &r)
+        if eventMax > 0 { events(&l, &r) }
 
-        let g = fade * fade * kind.gain
+        let g = fade * fade * kind.gain * drift
         outL += l * g
         outR += r * g
     }
@@ -387,6 +433,136 @@ final class NatureGen {
         }
     }
 
+    private func storm(_ pl: Double, _ pr: Double, _ l: inout Double, _ r: inout Double) {
+        // Heavy rain with a gusting wind bed underneath; thunder comes from `events`.
+        var rl = 0.0, rr = 0.0
+        rain(pl, pr, &rl, &rr)
+        l += rl * 1.25; r += rr * 1.25
+        lp2L += (brownL - lp2L) * a300; lp2R += (brownR - lp2R) * a300
+        let w = 0.35 + 0.9 * gust * gust
+        l += lp2L * 1.3 * w; r += lp2R * 1.3 * w
+    }
+
+    /// Read the current scene's loop with linear interpolation. The shipped loops are
+    /// cross-faded so the end wraps seamlessly into the start.
+    @inline(__always)
+    private func playSample(_ l: inout Double, _ r: inout Double) {
+        let s = slots + kind.rawValue
+        guard let cl = s.pointee.l, let cr = s.pointee.r else { return }
+        let n = s.pointee.count
+        var pos = s.pointee.pos + s.pointee.step
+        if pos >= Double(n) { pos -= Double(n) }
+        s.pointee.pos = pos
+        let i = Int(pos), j = i + 1 == n ? 0 : i + 1
+        let f = pos - Double(i)
+        let k = 1.0 / 32768
+        l += (Double(cl[i]) + (Double(cl[j]) - Double(cl[i])) * f) * k
+        r += (Double(cr[i]) + (Double(cr[j]) - Double(cr[i])) * f) * k
+    }
+
+    /// Install a recording for a scene. Called from a non-audio thread; the sample count is
+    /// published last, so the audio thread never sees half-filled buffers.
+    func setSample(_ scene: NatureSound, _ sample: SceneSample) {
+        let slot = slots + scene.rawValue
+        guard slot.pointee.count == 0, sample.left.count > 1, sample.left.count == sample.right.count else { return }
+        let n = sample.left.count
+        let l = UnsafeMutablePointer<Int16>.allocate(capacity: n)
+        let r = UnsafeMutablePointer<Int16>.allocate(capacity: n)
+        sample.left.withUnsafeBufferPointer { l.update(from: $0.baseAddress!, count: n) }
+        sample.right.withUnsafeBufferPointer { r.update(from: $0.baseAddress!, count: n) }
+        slot.pointee.l = l; slot.pointee.r = r
+        slot.pointee.step = sample.rate / sr
+        slot.pointee.pos = Double(Int.random(in: 0..<n))      // start somewhere different each time
+        slot.pointee.count = n
+    }
+
+    /// Free a scene's recording. The caller must make sure the scene is not the one playing
+    /// (or fading out) any more.
+    func releaseSample(_ scene: NatureSound) {
+        let slot = slots + scene.rawValue
+        guard slot.pointee.count > 0 else { return }
+        slot.pointee.count = 0
+        slot.pointee.l?.deallocate(); slot.pointee.r?.deallocate()
+        slot.pointee.l = nil; slot.pointee.r = nil
+    }
+
+    func hasSample(_ scene: NatureSound) -> Bool { slots[scene.rawValue].count > 1 }
+
+    // MARK: Rare events
+
+    private func scheduleNextEvent() {
+        eventTimer = Int(sr * (eventMin + (eventMax - eventMin) * rng.nextUnit()))
+    }
+
+    private func startEvent() {
+        scheduleNextEvent()
+        guard eventLevel > 0.01 else { return }
+        eventPan = 0.2 + 0.6 * rng.nextUnit()
+        eventPhase = 0
+        lumpTimer = 0
+        switch kind {
+        case .rain, .rainyStreet, .storm:
+            eventDur = Int(sr * 18); eventTau = 2.2 + 1.6 * rng.nextUnit(); eventAmp = 0.5 + 0.5 * rng.nextUnit()
+        case .sea:
+            eventDur = Int(sr * 4.5)
+        case .night:
+            eventDur = Int(sr * 2.4); eventFreq = 330 + 80 * rng.nextUnit()
+        case .wind:
+            // A long howling gust: louder and higher than the usual wandering.
+            gustTarget = 1 + 0.35 * eventLevel; gustTimer = Int(sr * 7)
+            centerTarget = 800 + 300 * rng.nextUnit(); centerTimer = Int(sr * 7)
+            return
+        default:
+            return
+        }
+        eventT = 0
+    }
+
+    private func events(_ l: inout Double, _ r: inout Double) {
+        if eventT < 0 {
+            eventTimer -= 1
+            if eventTimer <= 0 { startEvent() }
+            return
+        }
+        let t = Double(eventT) / sr
+        let amp = eventGain
+        switch kind {
+        case .rain, .rainyStreet, .storm:
+            // Distant thunder: a slow-swelling rumble with rolling lumps and no crack.
+            let a = min(1, t / 2.0), att = a * a * (3 - 2 * a)
+            let env = att * exp(-max(0, t - 2.0) / eventTau)
+            lumpTimer -= 1
+            if lumpTimer <= 0 { lumpTimer = Int(sr * (0.5 + 1.2 * rng.nextUnit())); lumpTarget = 0.35 + 0.65 * rng.nextUnit() }
+            lump += (lumpTarget - lump) * (3 / sr)
+            eventLP.0 += (brownL - eventLP.0) * a100
+            eventLP.1 += (brownR - eventLP.1) * a100
+            let v = env * lump * eventAmp * amp * 4
+            l += eventLP.0 * v; r += eventLP.1 * v
+        case .sea:
+            // Distant foghorn: one long, soft, low note.
+            let env = min(1, t / 1.0) * min(1, max(0, (4.5 - t) / 1.5))
+            eventPhase += 104 / sr; if eventPhase >= 1 { eventPhase -= 1 }
+            let p = 2 * .pi * eventPhase
+            let h = (sin(p) + 0.5 * sin(2 * p) + 0.3 * sin(3 * p)) * env * env * 0.018 * amp
+            l += h * (1 - eventPan); r += h * eventPan
+        case .night:
+            // Owl: hoo, hoo-hooo.
+            var env = 0.0
+            if t < 0.35 { env = sin(.pi * t / 0.35) }
+            else if t >= 0.6 && t < 0.95 { env = sin(.pi * (t - 0.6) / 0.35) }
+            else if t >= 1.3 && t < 2.2 { env = sin(.pi * (t - 1.3) / 0.9) }
+            let f = eventFreq * (t >= 1.3 ? 0.93 : 1)
+            eventPhase += f / sr; if eventPhase >= 1 { eventPhase -= 1 }
+            let p = 2 * .pi * eventPhase
+            let h = (sin(p) + 0.2 * sin(2 * p)) * env * env * 0.03 * amp
+            l += h * (1 - eventPan); r += h * eventPan
+        default:
+            break
+        }
+        eventT += 1
+        if eventT >= eventDur { eventT = -1 }
+    }
+
     // MARK: Helpers
 
     private func wander() {
@@ -402,6 +578,13 @@ final class NatureGen {
             centerTarget = 250 + 650 * rng.nextUnit()
         }
         center += (centerTarget - center) * (0.8 / sr)
+        driftTimer -= 1
+        if driftTimer <= 0 {
+            driftTimer = Int(sr * (15 + rng.nextUnit() * 30))
+            driftTarget = 0.82 + 0.33 * rng.nextUnit()
+        }
+        drift += (driftTarget - drift) * (0.12 / sr)
+        eventGain += (eventLevel - eventGain) * (0.5 / sr)
     }
 
     private func spawn(freq: Double, sweep: Double, tau: Double, amp: Double, noise: Bool, lp: Double = 0) {
@@ -445,10 +628,25 @@ final class NatureGen {
         svfL = SVF(); svfR = SVF()
         for i in 0..<Self.blipCount { blips[i].active = false }
         for i in cars.indices { cars[i].active = false }
+        eventT = -1; eventLP = (0, 0)
+        switch kind {
+        case .rain, .rainyStreet: (eventMin, eventMax) = (150, 360)
+        case .storm: (eventMin, eventMax) = (25, 70)
+        case .sea: (eventMin, eventMax) = (200, 420)
+        case .night: (eventMin, eventMax) = (70, 160)
+        case .wind: (eventMin, eventMax) = (40, 100)
+        default: (eventMin, eventMax) = (0, 0)
+        }
+        if eventMax > 0 { scheduleNextEvent() }
     }
 }
 
 // MARK: - Components
+
+struct SampleSlot {
+    var l: UnsafeMutablePointer<Int16>?, r: UnsafeMutablePointer<Int16>?
+    var count = 0, step = 1.0, pos = 0.0
+}
 
 struct Blip {
     var freq = 0.0, mul = 1.0, phase = 0.0, env = 0.0, decay = 0.0, amp = 0.0, pan = 0.5

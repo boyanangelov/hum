@@ -103,6 +103,26 @@ Tick **Launch at login** in the menu. Hum registers itself as a login item throu
 - **Effects:** ping-pong echo and a Freeverb-style reverb.
 - **Modulation:** a raised-cosine dip in volume at the mode's rate, applied to the whole music bus after the reverb, so the reverb doesn't smear it.
 - **Nature:** `Sources/HumCore/Nature.swift` builds each scene from filtered noise plus short sound events: raindrops, bubbles, crackles, birdsong, gulls, crickets, passing cars and rail clacks.
+- **Real recordings:** each nature scene plays a looped field recording (`Assets/nature_N.m4a`, about 4 minutes each, cross-faded so the loop doesn't click). They are decoded the first time you pick a scene, and only the selected one stays in memory. The synthesized versions in `Nature.swift` remain as a fallback if a file is missing. Café has no synthesized version.
+
+## Credits
+
+The nature loops are made from CC0 (public domain) field recordings on [Freesound](https://freesound.org). They were trimmed, loudness-matched, lightly compressed, cross-faded into loops and resampled to 32 kHz.
+
+| Scene | Recording | By |
+|---|---|---|
+| Rain | [20260531 Raining in Bangkok 01](https://freesound.org/s/856405/) | kijjaz |
+| Rainy Street | [Semi-quiet street in city, cars passing by, light rain](https://freesound.org/s/258165/) | Pfannkuchn |
+| Ocean Surf | [Ocean_coast_04_092025_0659AM](https://freesound.org/s/827530/) | YevgVerh |
+| Seaside | [Seaside soft waves](https://freesound.org/s/466649/) | anraana |
+| Stream | [Water stream](https://freesound.org/s/550756/) | chrov_ |
+| Forest | [Forest Birds 01](https://freesound.org/s/465170/) | Pivou |
+| Wind | [mega wind 01](https://freesound.org/s/182123/) | Julien Nicolas |
+| Fireplace | [Aachen_Burning Fireplace Crackling Fire Sounds](https://freesound.org/s/501417/) | visionear |
+| Night | [Crickets At Night - Raw sound](https://freesound.org/s/522299/) | Defelozedd94 |
+| Old Train | [train_ride_inside](https://freesound.org/s/237600/) | fbtz |
+| Thunderstorm | [Thunderstorm Ambience 2](https://freesound.org/s/157002/) | chrscrwfrd18 |
+| Café | [MS STEREO Coffee Shop, 6 People, low chatter, refrigerator, barista movement](https://freesound.org/s/403065/) and [140812_Vienna_CafeZentral_R](https://freesound.org/s/252704/) | AwenAudio, blaukreuz |
 
 ## License
 

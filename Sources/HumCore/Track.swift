@@ -3,7 +3,8 @@ import Foundation
 /// A musical style. The selected `Mode` still decides key, base tempo and modulation
 /// rate; the track decides instrumentation, rhythm and feel.
 public enum Track: Int, CaseIterable, Identifiable, Sendable {
-    case ambient, lofi, piano, pulse, drone
+    // New cases are appended: raw values are persisted and used by hum-render.
+    case ambient, lofi, piano, pulse, drone, dream, chill
 
     public var id: Int { rawValue }
 
@@ -14,6 +15,8 @@ public enum Track: Int, CaseIterable, Identifiable, Sendable {
         case .piano: "Piano"
         case .pulse: "Pulse"
         case .drone: "Drone"
+        case .dream: "Dream"
+        case .chill: "Chill"
         }
     }
 
@@ -24,6 +27,8 @@ public enum Track: Int, CaseIterable, Identifiable, Sendable {
         case .piano: "Sparse felt-piano patterns"
         case .pulse: "Arpeggios, steady kick"
         case .drone: "Slow, deep, beatless"
+        case .dream: "Tape-warped keys, slow bells"
+        case .chill: "Felt piano, soft beats, vinyl"
         }
     }
 
@@ -34,6 +39,8 @@ public enum Track: Int, CaseIterable, Identifiable, Sendable {
         case .piano: "pianokeys"
         case .pulse: "metronome"
         case .drone: "infinity"
+        case .dream: "wand.and.stars"
+        case .chill: "sun.haze"
         }
     }
 
@@ -66,6 +73,16 @@ public enum Track: Int, CaseIterable, Identifiable, Sendable {
                         drums: .none, arp: false, bassPlucked: false, bassLevel: 1.3,
                         swing: 0, tempoScale: 0.7, minBpm: 30, maxBpm: 70, crackle: 0,
                         chordBars: 4, brightness: 0.7, wobble: 0, reverbScale: 1.4, gain: 0.85)
+        case .dream:
+            TrackParams(padLevel: 0.7, chordInst: .ep, melodyInst: .bell, melodyDensity: 0.6,
+                        drums: .none, arp: false, bassPlucked: false, bassLevel: 0.9,
+                        swing: 0, tempoScale: 0.8, minBpm: 36, maxBpm: 80, crackle: 0.3,
+                        chordBars: 2, brightness: 0.85, wobble: 0.005, reverbScale: 1.5, gain: 1.2)
+        case .chill:
+            TrackParams(padLevel: 0.2, chordInst: .piano, melodyInst: .piano, melodyDensity: 0.6,
+                        drums: .lofi, arp: false, bassPlucked: true, bassLevel: 1.2,
+                        swing: 0.14, tempoScale: 1, minBpm: 62, maxBpm: 88, crackle: 0.7,
+                        chordBars: 1, brightness: 0.8, wobble: 0.002, reverbScale: 0.8, gain: 1.15)
         }
     }
 }
@@ -96,23 +113,72 @@ struct TrackParams {
     static let table: [TrackParams] = Track.allCases.map(\.makeParams)
 }
 
-/// 16-step drum patterns (velocity per step). Index by DrumKit raw value.
+/// 16-step drum patterns (velocity per step). Index by [DrumKit raw value][variant].
+/// Variant 0 is the original groove; the others rotate in every few bars.
 enum DrumPatterns {
-    static let kick: [[Double]] = [
-        Array(repeating: 0, count: 16),
-        [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.8, 0, 0, 0, 0, 0],
-        [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0],
+    private static let none = Array(repeating: 0.0, count: 16)
+    static let variantCount = 3
+
+    static let kick: [[[Double]]] = [
+        [none, none, none],
+        [   // lofi
+            [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.8, 0, 0, 0, 0, 0],
+            [1, 0, 0, 0, 0, 0, 0.5, 0, 0, 0, 1, 0, 0, 0, 0, 0],
+            [1, 0, 0, 0, 0, 0, 0, 0, 0, 0.6, 0, 0.8, 0, 0, 0, 0],
+        ],
+        [   // house
+            [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0],
+            [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.35],
+            [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.4, 1, 0, 0, 0],
+        ],
     ]
-    static let snare: [[Double]] = [
-        Array(repeating: 0, count: 16),
-        [0, 0, 0, 0, 0.9, 0, 0, 0, 0, 0, 0, 0, 0.9, 0, 0, 0],
-        [0, 0, 0, 0, 0.55, 0, 0, 0, 0, 0, 0, 0, 0.55, 0, 0, 0],
+    static let snare: [[[Double]]] = [
+        [none, none, none],
+        [   // lofi
+            [0, 0, 0, 0, 0.9, 0, 0, 0, 0, 0, 0, 0, 0.9, 0, 0, 0],
+            [0, 0, 0, 0, 0.9, 0, 0, 0, 0, 0, 0, 0, 0.9, 0, 0, 0.3],
+            [0, 0, 0, 0, 0.8, 0, 0, 0, 0, 0, 0.25, 0, 0.9, 0, 0, 0],
+        ],
+        [   // house
+            [0, 0, 0, 0, 0.55, 0, 0, 0, 0, 0, 0, 0, 0.55, 0, 0, 0],
+            [0, 0, 0, 0, 0.55, 0, 0, 0, 0, 0, 0, 0, 0.55, 0, 0, 0.25],
+            [0, 0, 0, 0, 0.4, 0, 0, 0, 0, 0, 0, 0, 0.55, 0, 0.2, 0],
+        ],
     ]
-    static let hat: [[Double]] = [
-        Array(repeating: 0, count: 16),
-        [0.7, 0, 0.35, 0, 0.7, 0, 0.35, 0, 0.7, 0, 0.35, 0, 0.7, 0, 0.35, 0],
-        [0.2, 0.25, 0.7, 0.25, 0.2, 0.25, 0.7, 0.25, 0.2, 0.25, 0.7, 0.25, 0.2, 0.25, 0.7, 0.3],
+    static let hat: [[[Double]]] = [
+        [none, none, none],
+        [   // lofi
+            [0.7, 0, 0.35, 0, 0.7, 0, 0.35, 0, 0.7, 0, 0.35, 0, 0.7, 0, 0.35, 0],
+            [0.6, 0, 0.6, 0, 0.6, 0, 0.6, 0, 0.6, 0, 0.6, 0, 0.6, 0, 0.6, 0],
+            [0.7, 0, 0, 0, 0.5, 0, 0.3, 0, 0.7, 0, 0, 0, 0.5, 0, 0.3, 0],
+        ],
+        [   // house
+            [0.2, 0.25, 0.7, 0.25, 0.2, 0.25, 0.7, 0.25, 0.2, 0.25, 0.7, 0.25, 0.2, 0.25, 0.7, 0.3],
+            [0, 0, 0.7, 0, 0, 0, 0.7, 0, 0, 0, 0.7, 0, 0, 0, 0.7, 0.3],
+            [0.3, 0.2, 0.7, 0.2, 0.3, 0.2, 0.7, 0.5, 0.3, 0.2, 0.7, 0.2, 0.3, 0.2, 0.7, 0.2],
+        ],
     ]
     /// Steps where the house hat is open (longer decay).
     static let houseOpen: [Bool] = (0..<16).map { $0 % 4 == 2 }
+}
+
+/// Arpeggio step orders: indexes into the chord (0-3) with 4-7 an octave up.
+enum ArpPatterns {
+    static let orders: [[Int]] = [
+        [0, 1, 2, 3, 4, 5, 6, 7, 6, 5, 4, 3, 2, 1],   // up and down (original)
+        [0, 1, 2, 3, 4, 5, 6, 7],                      // up
+        [0, 2, 1, 3, 4, 6, 5, 7],                      // zig-zag
+        [0, 3, 1, 3, 2, 3, 1, 3],                      // bouncing on the top voice
+    ]
+    /// Probability that an off-beat 16th plays (downbeats always do).
+    static let density: [Double] = [1, 1, 0.8, 0.6]
+}
+
+/// Piano broken-chord figures (chord-tone index per 8th note).
+enum PianoPatterns {
+    static let figures: [[Int]] = [
+        [0, 2, 1, 3, 2, 1, 3, 2],
+        [0, 1, 2, 3, 2, 1, 2, 3],
+        [0, 2, 3, 1, 3, 2, 1, 0],
+    ]
 }
