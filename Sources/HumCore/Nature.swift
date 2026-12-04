@@ -1,14 +1,14 @@
 import Foundation
 
-/// Procedurally synthesized nature soundscapes, with no recordings.
+/// Procedurally synthesized nature soundscapes and bundled field recordings.
 public enum NatureSound: Int, CaseIterable, Identifiable, Sendable {
     // New cases are appended: raw values are persisted and used by hum-render.
-    case none, rain, rainyStreet, ocean, sea, stream, forest, wind, fire, night, train, storm, cafe
+    case none, rain, rainyStreet, ocean, sea, stream, forest, wind, fire, night, train, storm, cafe, rainOnGlass, cabinFan
 
     public var id: Int { rawValue }
 
     /// Name of the bundled loop (without extension), if the scene has a real recording.
-    public var sampleName: String? { self == .none ? nil : "nature_\(rawValue)" }
+    public var sampleName: String? { (1...NatureSound.cafe.rawValue).contains(rawValue) ? "nature_\(rawValue)" : nil }
 
     public var title: String {
         switch self {
@@ -25,6 +25,8 @@ public enum NatureSound: Int, CaseIterable, Identifiable, Sendable {
         case .train: "Old Train"
         case .storm: "Thunderstorm"
         case .cafe: "Café"
+        case .rainOnGlass: "Rain on Glass"
+        case .cabinFan: "Cabin Fan"
         }
     }
 
@@ -43,6 +45,8 @@ public enum NatureSound: Int, CaseIterable, Identifiable, Sendable {
         case .train: "tram"
         case .storm: "cloud.bolt.rain"
         case .cafe: "cup.and.saucer"
+        case .rainOnGlass: "window.vertical.closed"
+        case .cabinFan: "fan"
         }
     }
 
@@ -62,13 +66,15 @@ public enum NatureSound: Int, CaseIterable, Identifiable, Sendable {
         case .train: 0.9
         case .storm: 1.0
         case .cafe: 1.4
+        case .rainOnGlass: 0.78
+        case .cabinFan: 1.20
         }
     }
 }
 
 final class NatureGen {
     private let sr: Double
-    private var rng = XorShift(seed: 0xC0FFEE ^ UInt64(Date().timeIntervalSince1970))
+    private var rng: XorShift
     private var kind: NatureSound = .none
     private var fade = 0.0
 
@@ -81,6 +87,7 @@ final class NatureGen {
     private var gust = 0.6, gustTarget = 0.6, gustTimer = 0
     private var center = 500.0, centerTarget = 500.0, centerTimer = 0
     private var burst = 0.0
+    private var fanPhase = 0.0
 
     // Short sound events: drops, bubbles, crackles
     private static let blipCount = 48
@@ -133,7 +140,8 @@ final class NatureGen {
     // Precomputed one-pole coefficients
     private let a100, a300, a400, a500, a600, a2k, a2500, a3k, a7k: Double
 
-    init(sampleRate: Double) {
+    init(sampleRate: Double, seed: UInt64) {
+        rng = XorShift(seed: seed)
         sr = sampleRate
         func a(_ f: Double) -> Double { 1 - exp(-2 * .pi * f / sampleRate) }
         a100 = a(100); a300 = a(300); a400 = a(400); a500 = a(500); a600 = a(600)
@@ -202,6 +210,8 @@ final class NatureGen {
         case .night: night(&l, &r)
         case .train: train(pl, pr, &l, &r)
         case .storm: storm(pl, pr, &l, &r)
+        case .rainOnGlass: rainOnGlass(pl, pr, &l, &r)
+        case .cabinFan: cabinFan(pl, pr, &l, &r)
         case .cafe: break   // recording only; silent until it has loaded
         }
         renderBlips(&l, &r)
@@ -229,6 +239,36 @@ final class NatureGen {
         if rng.nextUnit() < 7 / sr {
             spawn(freq: 600 + rng.nextUnit() * 700, sweep: 14, tau: 0.012, amp: 0.08 + 0.08 * rng.nextUnit(), noise: false)
         }
+    }
+
+    private func rainOnGlass(_ pl: Double, _ pr: Double, _ l: inout Double, _ r: inout Double) {
+        let shared = (pl + pr) * 0.25
+        hpL += (pl - hpL) * a100
+        hpR += (pr - hpR) * a100
+        lpL += (pl * 0.65 + shared - hpL * 0.85 - lpL) * a2k
+        lpR += (pr * 0.65 + shared - hpR * 0.85 - lpR) * a2k
+        let strength = 0.65 + 0.55 * gust
+        l += lpL * strength
+        r += lpR * strength
+        if rng.nextUnit() < (9 + 35 * gust * gust) / sr {
+            spawn(freq: 540 + rng.nextUnit() * 1100, sweep: 10, tau: 0.009,
+                  amp: (0.008 + 0.019 * eventLevel) * strength, noise: true, lp: 1800)
+        }
+    }
+
+    private func cabinFan(_ pl: Double, _ pr: Double, _ l: inout Double, _ r: inout Double) {
+        let shared = (pl + pr) * 0.35
+        hpL += (pl - hpL) * a100
+        hpR += (pr - hpR) * a100
+        lpL += (shared + pl * 0.45 - hpL * 0.70 - lpL) * a600
+        lpR += (shared + pr * 0.45 - hpR * 0.70 - lpR) * a600
+        fanPhase += (47 + 3 * gust) / sr
+        if fanPhase >= 1 { fanPhase -= 1 }
+        let phase = 2 * Double.pi * fanPhase
+        let motor = 0.012 * sin(phase) + 0.003 * sin(3 * phase)
+        let airflow = 0.85 + 0.15 * gust + 0.06 * sin(5 * phase)
+        l += lpL * airflow + motor
+        r += lpR * airflow + motor
     }
 
     private func ocean(_ pl: Double, _ pr: Double, _ wl: Double, _ wr: Double,

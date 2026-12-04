@@ -12,7 +12,7 @@ Apps like Brain.fm make music for focus and sleep using *amplitude modulation*: 
 
 Hum is a free, open, offline take on that idea:
 
-- **It never repeats.** A generative composer writes the music as it plays: chord progressions, melodies, drums and textures.
+- **It keeps evolving.** A generative composer writes the music as it plays, bringing back short musical ideas as chords, drums and textures change.
 - **It runs locally.** No subscription, no streaming, no network access. It uses about 2–9% of one CPU core.
 - **It's tunable.** You choose how strong the modulation is, from none at all to deep.
 
@@ -48,8 +48,12 @@ Each clip is 30 seconds, rendered by Hum's engine:
 | Piano   | Sparse broken-chord piano over a soft pad                                      |
 | Pulse   | 16th-note arpeggios, four-on-the-floor kick, pads ducking on each kick         |
 | Drone   | Slow, deep and beatless                                                        |
+| Dream   | Tape-warped electric piano with distant bells                                   |
+| Chill   | Felt piano over soft swung beats                                                |
+| Downtempo | Syncopated drums, plucked bass and sparse electric piano                      |
+| Acoustic | Fingerpicked nylon-string synth with a soft backing                             |
 
-**Nature scenes** play underneath the music and are never modulated: Rain, Rainy Street (cars hissing past with a Doppler shift), Ocean Surf, Seaside (lapping waves and gulls), Stream, Forest (birdsong), Wind, Fireplace, Night (crickets) and Old Train (rail-joint clickety-clack, rumble and a distant whistle).
+**Nature scenes** play underneath the music and are never modulated: Rain, Rainy Street (cars hissing past with a Doppler shift), Ocean Surf, Seaside (lapping waves and gulls), Stream, Forest (birdsong), Wind, Fireplace, Night (crickets), Old Train, Thunderstorm, Café, and the synthesized Rain on Glass and Cabin Fan.
 
 **Controls:** volume; separate music, nature and noise levels; modulation strength; a session timer (25, 50, 90 or 120 minutes, ending with a gentle fade); and Launch at login. Press Space to play or pause while the menu is open.
 
@@ -85,7 +89,7 @@ To render audio offline (for example, to audition changes to the synth):
 
 ```sh
 swiftc -O Sources/HumCore/*.swift Sources/HumRender/main.swift -o .build/hum-render
-# mode 0-3, track 0-4, nature 0-10, seconds, output file (env: VOL MUSIC NATURE NOISE)
+# mode 0-3, track 0-8, nature 0-14, seconds, output file (env: VOL MUSIC NATURE NOISE INTENSITY SEED)
 .build/hum-render 0 1 2 60 lofi-rainy-street.wav
 ```
 
@@ -97,13 +101,13 @@ Tick **Launch at login** in the menu. Hum registers itself as a login item throu
 
 `Sources/HumCore/Synth.swift` is a sample-level synthesizer running inside an `AVAudioSourceNode`. It doesn't allocate memory on the audio thread.
 
-- **Composition:** a 16th-note sequencer drives a Markov chord progression. Diminished chords are skipped, and the same chord never repeats twice in a row.
-- **Instruments:** detuned wavetable pads, an FM electric piano, an additive piano, sine bells, arpeggios and a sub or plucked bass.
+- **Composition:** a 16th-note sequencer drives section-based phrases with recurring motifs, lighter passages and returns to the home chord. Chord voicings keep shared pad tones ringing and limit jumps between notes.
+- **Instruments:** detuned wavetable pads, a velocity-sensitive FM electric piano, a felt piano with inharmonic partials, a modeled nylon-string pluck, sine bells, arpeggios and a sub or plucked bass.
 - **Drums:** synthesized kick, snare and hats, with swing on the Lo-fi track, occasional ghost notes and breakdowns.
 - **Effects:** ping-pong echo and a Freeverb-style reverb.
 - **Modulation:** a raised-cosine dip in volume at the mode's rate, applied to the whole music bus after the reverb, so the reverb doesn't smear it.
 - **Nature:** `Sources/HumCore/Nature.swift` builds each scene from filtered noise plus short sound events: raindrops, bubbles, crackles, birdsong, gulls, crickets, passing cars and rail clacks.
-- **Real recordings:** each nature scene plays a looped field recording (`Assets/nature_N.m4a`, about 4 minutes each, cross-faded so the loop doesn't click). They are decoded the first time you pick a scene, and only the selected one stays in memory. The synthesized versions in `Nature.swift` remain as a fallback if a file is missing. Café has no synthesized version.
+- **Real recordings:** the original twelve scenes play looped field recordings (`Assets/nature_N.m4a`, about 4 minutes each, cross-faded so the loop doesn't click). They are decoded the first time you pick a scene, and only the selected one stays in memory. The synthesized versions in `Nature.swift` remain as a fallback if a file is missing. Café has no synthesized version.
 
 ## Credits
 

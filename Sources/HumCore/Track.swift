@@ -4,7 +4,7 @@ import Foundation
 /// rate; the track decides instrumentation, rhythm and feel.
 public enum Track: Int, CaseIterable, Identifiable, Sendable {
     // New cases are appended: raw values are persisted and used by hum-render.
-    case ambient, lofi, piano, pulse, drone, dream, chill
+    case ambient, lofi, piano, pulse, drone, dream, chill, downtempo, acoustic
 
     public var id: Int { rawValue }
 
@@ -17,6 +17,8 @@ public enum Track: Int, CaseIterable, Identifiable, Sendable {
         case .drone: "Drone"
         case .dream: "Dream"
         case .chill: "Chill"
+        case .downtempo: "Downtempo"
+        case .acoustic: "Acoustic"
         }
     }
 
@@ -29,6 +31,8 @@ public enum Track: Int, CaseIterable, Identifiable, Sendable {
         case .drone: "Slow, deep, beatless"
         case .dream: "Tape-warped keys, slow bells"
         case .chill: "Felt piano, soft beats, vinyl"
+        case .downtempo: "Syncopated drums, soft electric piano"
+        case .acoustic: "Fingerpicked nylon strings, soft backing"
         }
     }
 
@@ -41,6 +45,8 @@ public enum Track: Int, CaseIterable, Identifiable, Sendable {
         case .drone: "infinity"
         case .dream: "wand.and.stars"
         case .chill: "sun.haze"
+        case .downtempo: "waveform.path"
+        case .acoustic: "guitars"
         }
     }
 
@@ -62,12 +68,12 @@ public enum Track: Int, CaseIterable, Identifiable, Sendable {
             TrackParams(padLevel: 0.22, chordInst: .piano, melodyInst: .piano, melodyDensity: 0.7,
                         drums: .none, arp: false, bassPlucked: false, bassLevel: 0.45,
                         swing: 0, tempoScale: 0.9, minBpm: 42, maxBpm: 84, crackle: 0,
-                        chordBars: 2, brightness: 0.9, wobble: 0, reverbScale: 1.2, gain: 2.0)
+                        chordBars: 2, brightness: 0.9, wobble: 0, reverbScale: 1.05, gain: 2.55)
         case .pulse:
             TrackParams(padLevel: 0.6, chordInst: nil, melodyInst: .bell, melodyDensity: 0.35,
                         drums: .house, arp: true, bassPlucked: true, bassLevel: 1.1,
                         swing: 0, tempoScale: 1.45, minBpm: 96, maxBpm: 122, crackle: 0,
-                        chordBars: 2, brightness: 1.15, wobble: 0, reverbScale: 0.8, gain: 0.65)
+                        chordBars: 2, brightness: 1.15, wobble: 0, reverbScale: 0.8, gain: 0.73)
         case .drone:
             TrackParams(padLevel: 1.2, chordInst: nil, melodyInst: .bell, melodyDensity: 0.25,
                         drums: .none, arp: false, bassPlucked: false, bassLevel: 1.3,
@@ -77,18 +83,46 @@ public enum Track: Int, CaseIterable, Identifiable, Sendable {
             TrackParams(padLevel: 0.7, chordInst: .ep, melodyInst: .bell, melodyDensity: 0.6,
                         drums: .none, arp: false, bassPlucked: false, bassLevel: 0.9,
                         swing: 0, tempoScale: 0.8, minBpm: 36, maxBpm: 80, crackle: 0.3,
-                        chordBars: 2, brightness: 0.85, wobble: 0.005, reverbScale: 1.5, gain: 1.2)
+                        chordBars: 2, brightness: 0.85, wobble: 0.005, reverbScale: 1.4, gain: 1.4)
         case .chill:
             TrackParams(padLevel: 0.2, chordInst: .piano, melodyInst: .piano, melodyDensity: 0.6,
                         drums: .lofi, arp: false, bassPlucked: true, bassLevel: 1.2,
                         swing: 0.14, tempoScale: 1, minBpm: 62, maxBpm: 88, crackle: 0.7,
-                        chordBars: 1, brightness: 0.8, wobble: 0.002, reverbScale: 0.8, gain: 1.15)
+                        chordBars: 1, brightness: 0.8, wobble: 0.002, reverbScale: 0.8, gain: 1.4)
+        case .downtempo:
+            TrackParams(padLevel: 0.35, chordInst: .ep, melodyInst: nil, melodyDensity: 0,
+                        drums: .downtempo, arp: false, bassPlucked: true, bassLevel: 1,
+                        swing: 0.06, tempoScale: 1.05, minBpm: 48, maxBpm: 88, crackle: 0,
+                        chordBars: 2, brightness: 0.8, wobble: 0, reverbScale: 0.7, gain: 1.55)
+        case .acoustic:
+            TrackParams(padLevel: 0.22, chordInst: .nylon, melodyInst: nil, melodyDensity: 0,
+                        drums: .none, arp: false, bassPlucked: false, bassLevel: 0.24,
+                        swing: 0, tempoScale: 0.9, minBpm: 40, maxBpm: 80, crackle: 0,
+                        chordBars: 2, brightness: 0.9, wobble: 0, reverbScale: 0.75, gain: 3.0)
         }
     }
 }
 
-enum Instrument: Int { case bell, ep, piano, arp }
-enum DrumKit: Int { case none, lofi, house }
+enum Instrument: Int { case bell, ep, piano, arp, nylon }
+enum DrumKit: Int { case none, lofi, house, downtempo }
+
+extension Track {
+    var sleepGain: Double {
+        switch self {
+        case .ambient, .drone, .dream: 0.85
+        case .lofi, .pulse, .chill, .downtempo: 1.12
+        default: 1
+        }
+    }
+
+    var echoMix: Double {
+        switch self {
+        case .ambient, .dream, .drone: 0.32
+        case .pulse: 0.18
+        default: 0.12
+        }
+    }
+}
 
 struct TrackParams {
     let padLevel: Double

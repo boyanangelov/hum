@@ -1,8 +1,8 @@
 
 import Foundation
 
-// Usage: hum-render <mode 0-3> <track 0-6> <nature 0-12> <seconds> <out.wav>
-// Env: VOL, MUSIC, NATURE, NOISE (0...1). SCHEDULE="t play;t mode N;t track N;t nature N;..."
+// Usage: hum-render <mode 0-3> <track 0-8> <nature 0-14> <seconds> <out.wav>
+// Env: VOL, MUSIC, NATURE, NOISE, INTENSITY (0...1), SEED (UInt64). SCHEDULE="t play;t mode N;t track N;t nature N;..."
 // replays setting changes at the given times in seconds (starts paused if it has a play event). Renders offline to 16-bit WAV and prints
 // levels and render speed.
 let args = CommandLine.arguments
@@ -15,7 +15,9 @@ let seconds = Double(arg(4, "30")) ?? 30
 let outPath = arg(5, "hum.wav")
 
 let sr = 48000.0
-let synth = Synth(sampleRate: sr)
+let seed = ProcessInfo.processInfo.environment["SEED"].flatMap { UInt64($0) }
+let synth = Synth(sampleRate: sr, seed: seed)
+synth.intensity = env("INTENSITY", 0.7)
 synth.mode = mode
 synth.track = track
 synth.nature = nature
