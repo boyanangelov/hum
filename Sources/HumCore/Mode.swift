@@ -40,22 +40,22 @@ public enum Mode: Int, CaseIterable, Identifiable, Sendable {
     fileprivate var makeParams: ModeParams {
         switch self {
         case .focus:
-            ModeParams(amRate: 16, amDepth: 0.6, bpm: 80, rootMidi: 50,
+            ModeParams(amRate: 16, amDepth: 0.84, bpm: 80, rootMidi: 50,
                        scale: [0, 2, 3, 5, 7, 9, 10],      // D dorian
                        pluckDensity: 0.34, brightness: 0.65, reverbMix: 0.28,
                        noiseColor: 0.3, keyName: "D dorian")
         case .relax:
-            ModeParams(amRate: 10, amDepth: 0.45, bpm: 64, rootMidi: 53,
+            ModeParams(amRate: 10, amDepth: 0.63, bpm: 64, rootMidi: 53,
                        scale: [0, 2, 4, 6, 7, 9, 11],      // F lydian
                        pluckDensity: 0.22, brightness: 0.5, reverbMix: 0.38,
                        noiseColor: 0.5, keyName: "F lydian")
         case .meditate:
-            ModeParams(amRate: 6, amDepth: 0.4, bpm: 54, rootMidi: 48,
+            ModeParams(amRate: 6, amDepth: 0.56, bpm: 54, rootMidi: 48,
                        scale: [0, 2, 4, 5, 7, 9, 10],      // C mixolydian
                        pluckDensity: 0.14, brightness: 0.4, reverbMix: 0.45,
                        noiseColor: 0.7, keyName: "C mixolydian")
         case .sleep:
-            ModeParams(amRate: 2, amDepth: 0.35, bpm: 46, rootMidi: 45,
+            ModeParams(amRate: 2, amDepth: 0.49, bpm: 46, rootMidi: 45,
                        scale: [0, 2, 3, 5, 7, 8, 10],      // A aeolian
                        pluckDensity: 0.06, brightness: 0.22, reverbMix: 0.5,
                        noiseColor: 0.95, keyName: "A aeolian")
@@ -65,7 +65,7 @@ public enum Mode: Int, CaseIterable, Identifiable, Sendable {
 
 struct ModeParams {
     let amRate: Double        // Hz
-    let amDepth: Double       // 0...1 at full intensity
+    let amDepth: Double       // 0...1 at full intensity, within the modulated band
     let bpm: Double
     let rootMidi: Int
     let scale: [Int]          // 7 semitone offsets

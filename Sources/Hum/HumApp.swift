@@ -78,6 +78,10 @@ struct MenuView: View {
                     .toggleStyle(.checkbox)
                     .font(.caption)
                 Spacer()
+                Text(versionLabel)
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .help("Release version and UTC build timestamp")
                 Button("Quit") { NSApp.terminate(nil) }
                     .keyboardShortcut("q")
                     .font(.caption)
@@ -85,6 +89,15 @@ struct MenuView: View {
         }
         .padding(16)
         .frame(width: 340)
+    }
+
+    private var versionLabel: String {
+        let bundle = Bundle.main
+        let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+        guard let stamp = bundle.object(forInfoDictionaryKey: "HumBuildStamp") as? String else {
+            return "v\(version)"
+        }
+        return "v\(version) (\(stamp))"
     }
 
     private var header: some View {

@@ -39,6 +39,18 @@ if ProcessInfo.processInfo.environment["SAMPLES"] != "0" {
         synth.setSceneSample(sc, c)
     }
 }
+// PIANO=0 and EPIANO=0 keep the synthesized instruments.
+for (instrument, key) in [(SampledInstrument.piano, "PIANO"), (SampledInstrument.electricPiano, "EPIANO")]
+where ProcessInfo.processInfo.environment[key] != "0" {
+    for midi in instrument.roots {
+        for layer in 0..<instrument.layers {
+            let name = instrument.name(midi: midi, layer: layer)
+            if let s = SceneSample.load(url: URL(fileURLWithPath: "Assets/\(name).m4a")) {
+                synth.setSample(instrument, midi: midi, layer: layer, s)
+            }
+        }
+    }
+}
 synth.ambience = env("NOISE", 0.15)
 synth.volume = env("VOL", 0.7)
 

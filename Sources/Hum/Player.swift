@@ -6,7 +6,7 @@ import ServiceManagement
 final class Player: ObservableObject {
     @Published private(set) var isPlaying = false
     @Published var mode: Mode { didSet { synth.mode = mode; save() } }
-    @Published var track: Track { didSet { synth.track = track; save() } }
+    @Published var track: Track { didSet { synth.track = track; loadInstruments(); save() } }
     @Published var nature: NatureSound { didSet { synth.nature = nature; loadSample(nature); save() } }
     @Published var volume: Double { didSet { synth.volume = volume; save() } }
     @Published var musicLevel: Double { didSet { synth.musicLevel = musicLevel; save() } }
@@ -55,6 +55,7 @@ final class Player: ObservableObject {
         synth.intensity = intensity
         synth.ambience = ambience
         loadSample(nature)
+        loadInstruments()
 
         let format = AVAudioFormat(standardFormatWithSampleRate: sr, channels: 2)!
         let s = synth
@@ -128,6 +129,34 @@ final class Player: ObservableObject {
             for scene in NatureSound.allCases where scene != self.nature && self.synth.hasSceneSample(scene) {
                 self.synth.releaseSceneSample(scene)
                 self.sampleRequested.remove(scene)
+            }
+        }
+    }
+
+    // MARK: Instrument recordings
+
+    private var instrumentsRequested = Set<String>()
+
+    /// Decode an instrument's notes the first time a track that uses it is selected, off the
+    /// main thread.
+    private func loadInstruments() {
+        let instrument: SampledInstrument
+        let key: String
+        switch track {
+        case .piano, .chill: (instrument, key) = (.piano, "piano")
+        case .lofi, .dream, .downtempo: (instrument, key) = (.electricPiano, "ep")
+        default: return
+        }
+        guard instrumentsRequested.insert(key).inserted else { return }
+        let synth = self.synth
+        DispatchQueue.global(qos: .utility).async {
+            for midi in instrument.roots {
+                for layer in 0..<instrument.layers {
+                    let name = instrument.name(midi: midi, layer: layer)
+                    guard let url = Bundle.main.url(forResource: name, withExtension: "m4a"),
+                          let sample = SceneSample.load(url: url) else { NSLog("Hum: could not load \(name).m4a"); return }
+                    synth.setSample(instrument, midi: midi, layer: layer, sample)
+                }
             }
         }
     }

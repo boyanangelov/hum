@@ -40,6 +40,8 @@ public final class Synth: @unchecked Sendable {
     private let stringStride: Int
     private let strings: UnsafeMutablePointer<Double>
     private static let tableSize = 4096
+    private static let pianoSampleGain = 2.2
+    private static let epSampleGain = 2.9
     private static let triad = [0, 2, 4]
     private static let melodyOffsets = [0, 1, 2, 4]
     private static let degreeWeights: [Double] = [3, 2, 1, 3, 2.5, 2.5, 1]
@@ -60,6 +62,8 @@ public final class Synth: @unchecked Sendable {
 
     // Smoothed parameters
     private var amRate: Double, amDepth = 0.0, amPhase = 0.0
+    private var amNudge = 0.0              // phase error still to be corrected
+    private var amSplitL: BandSplit, amSplitR: BandSplit
     private var bpm: Double, brightness: Double, reverbMix: Double
     private var noiseColor: Double, pluckDensity: Double
     private var padLevel = 1.0, bassLevel = 1.0, crackle = 0.0, wobble = 0.0, trackGain = 1.0
@@ -108,8 +112,11 @@ public final class Synth: @unchecked Sendable {
 
     // Effects
     private let echoL: DelayLine, echoR: DelayLine
-    private let reverbL: Freeverb, reverbR: Freeverb
+    private let reverb: Reverb
+    private let limiter: Limiter
     private let natureGen: NatureGen
+    private let piano = SampleBank(.piano)
+    private let electricPiano = SampleBank(.electricPiano)
 
     // Coefficients
     private let padAttack: Double, padRelease: Double, bassCoef: Double, glideCoef: Double
@@ -129,6 +136,8 @@ public final class Synth: @unchecked Sendable {
         scale = p.scale
         rootMidi = p.rootMidi
         amRate = p.amRate
+        amSplitL = BandSplit(low: 200, high: 1000, sampleRate: sampleRate)
+        amSplitR = amSplitL
         bpm = p.bpm
         brightness = p.brightness
         reverbMix = p.reverbMix
@@ -162,8 +171,8 @@ public final class Synth: @unchecked Sendable {
 
         echoL = DelayLine(capacity: Int(sampleRate * 3))
         echoR = DelayLine(capacity: Int(sampleRate * 3))
-        reverbL = Freeverb(sampleRate: sampleRate, spread: 0)
-        reverbR = Freeverb(sampleRate: sampleRate, spread: 23)
+        reverb = Reverb(sampleRate: sampleRate)
+        limiter = Limiter(sampleRate: sampleRate)
         natureGen = NatureGen(sampleRate: sampleRate, seed: initialSeed ^ 0xC0FFEE)
 
         func coef(_ tau: Double) -> Double { 1 - exp(-1 / (tau * sampleRate)) }
@@ -191,6 +200,13 @@ public final class Synth: @unchecked Sendable {
     /// Free a scene's recording. Only call for a scene that is no longer selected.
     public func releaseSceneSample(_ scene: NatureSound) { natureGen.releaseSample(scene) }
     public func hasSceneSample(_ scene: NatureSound) -> Bool { natureGen.hasSample(scene) }
+
+    /// Provide one recorded note. Once an instrument has all of its notes, they replace the
+    /// synthesized version.
+    public func setSample(_ instrument: SampledInstrument, midi: Int, layer: Int, _ sample: SceneSample) {
+        let bank = instrument.prefix == SampledInstrument.piano.prefix ? piano : electricPiano
+        bank.set(midi: midi, layer: layer, sample)
+    }
 
     // MARK: Render
 
@@ -235,7 +251,9 @@ public final class Synth: @unchecked Sendable {
         echoMix += (track.echoMix - echoMix) * k
         let music = musicTarget * trackGain
         let sr = sampleRate
-        let amInc = amRate / sr
+        // A whole number of pulses per beat, as close to the mode's rate as the tempo allows.
+        let beatHz = bpm / 60
+        let amInc = max(1, (amRate / beatHz).rounded()) * beatHz / sr
         let lfoInc = 1.0 / 47.0 / sr          // slow filter sweep, 47 s cycle
         let sixteenth = sr * 15 / bpm
         let echoTime = sixteenth * 6          // dotted quarter
@@ -310,6 +328,21 @@ public final class Synth: @unchecked Sendable {
                 nv.pointee.atk += (1 - nv.pointee.atk) * nv.pointee.atkCoef
                 let env = nv.pointee.env
                 if env < 0.0003 { nv.pointee.active = false; continue }
+                if nv.pointee.sample >= 0 {
+                    // Recorded note, repitched with linear interpolation.
+                    let isPiano = nv.pointee.kind == .piano
+                    let slot = (isPiano ? piano.slots : electricPiano.slots) + nv.pointee.sample
+                    let i = Int(nv.pointee.samplePos)
+                    guard i + 1 < slot.pointee.count, let l = slot.pointee.l, let r = slot.pointee.r else {
+                        nv.pointee.active = false; continue
+                    }
+                    let f = nv.pointee.samplePos - Double(i)
+                    let g = env * nv.pointee.amp * (isPiano ? Self.pianoSampleGain : Self.epSampleGain) / 32768
+                    nL += (Double(l[i]) + (Double(l[i + 1]) - Double(l[i])) * f) * g * (1 - nv.pointee.pan) * 2
+                    nR += (Double(r[i]) + (Double(r[i + 1]) - Double(r[i])) * f) * g * nv.pointee.pan * 2
+                    nv.pointee.samplePos += nv.pointee.sampleStep * pitchMul
+                    continue
+                }
                 nv.pointee.phase = wrap(nv.pointee.phase + nv.pointee.freq * pitchMul / sr)
                 let ph = 2 * .pi * nv.pointee.phase
                 var s: Double
@@ -352,6 +385,9 @@ public final class Synth: @unchecked Sendable {
                 nL += s * (1 - nv.pointee.pan)
                 nR += s * nv.pointee.pan
             }
+            // Played instruments sit forward of the pads: +4 dB, and +7 dB for the quieter guitar.
+            let lift = activeTrack == .acoustic ? 2.24 : 1.6
+            nL *= lift; nR *= lift
             // Ping-pong echo on notes
             let dL = echoL.read(echoTime), dR = echoR.read(echoTime)
             echoL.write(Float((nL + nR) * 0.5 + dR * 0.4))
@@ -397,16 +433,21 @@ public final class Synth: @unchecked Sendable {
             // Dry music bus → reverb (drums get only a small send)
             let dryL = padLP2.0 * padGain + bass + nL
             let dryR = padLP2.1 * padGain + bass + nR
-            let revL = reverbL.process(dryL - nL * (1 - noteSend) + drL * 0.25)
-            let revR = reverbR.process(dryR - nR * (1 - noteSend) + drR * 0.25)
+            let (revL, revR) = reverb.process(dryL - nL * (1 - noteSend) + drL * 0.25,
+                                              dryR - nR * (1 - noteSend) + drR * 0.25)
             var musL = dryL * (1 - wet * 0.6) + revL * wet * 1.4 + drL
             var musR = dryR * (1 - wet * 0.6) + revR * wet * 1.4 + drR
 
-            // Amplitude modulation (raised-cosine dips at the target rate)
-            amPhase += amInc; if amPhase >= 1 { amPhase -= 1 }
-            let am = 1 - amDepth * 0.5 * (1 - cos(2 * .pi * amPhase))
-            musL = (musL * am + crack) * music
-            musR = (musR * am + crack) * music
+            // Amplitude modulation (raised-cosine dips), applied to 200 Hz–1 kHz only so that
+            // bass, hats and sparkle don't flutter. With no dip the bands sum back to a flat response.
+            let correction = amNudge * amInc   // spread over about one pulse
+            amNudge -= correction
+            amPhase += amInc + correction
+            if amPhase >= 1 { amPhase -= 1 } else if amPhase < 0 { amPhase += 1 }
+            let dip = amDepth * 0.5 * (1 - cos(2 * .pi * amPhase))
+            let splitL = amSplitL.process(musL), splitR = amSplitR.process(musR)
+            musL = (splitL.all - splitL.mid * dip + crack) * music
+            musR = (splitR.all - splitR.mid * dip + crack) * music
 
             // Noise bed
             let wl = rng.nextBipolar(), wr = rng.nextBipolar()
@@ -427,8 +468,10 @@ public final class Synth: @unchecked Sendable {
             else if masterGain > gainTarget { masterGain = max(gainTarget, masterGain - gainStep) }
             let g = masterGain * masterGain * vol * vol * 1.6
 
-            left[i] = Float(tanh((musL + noiseLP.0 * noiseGain + natL * natureGain) * g))
-            right[i] = Float(tanh((musR + noiseLP.1 * noiseGain + natR * natureGain) * g))
+            let (outL, outR) = limiter.process((musL + noiseLP.0 * noiseGain + natL * natureGain) * g,
+                                               (musR + noiseLP.1 * noiseGain + natR * natureGain) * g)
+            left[i] = Float(outL)
+            right[i] = Float(outR)
         }
     }
 
@@ -437,16 +480,36 @@ public final class Synth: @unchecked Sendable {
     private var entranceGain: Double { easingTrackChange && step < 16 ? 0.35 + 0.65 * Double(step) / 16 : 1 }
     private var sectionBars: Int { activeTrack == .drone ? 32 : (activeTrack == .acoustic || activeTrack == .pulse ? 8 : 16) }
     private var sectionBar: Int { (step / 16) % sectionBars }
-    private var thinning: Bool { (sectionBars / 2..<(sectionBars * 3 / 4)).contains(sectionBar) }
+    /// Sections follow a four-part arc so the arrangement rises and falls over several minutes.
+    /// A session or track change starts on a full section.
+    private enum Part { case full, breath, build }
+    private static let arc: [Part] = [.full, .full, .breath, .build]
+    /// Arc parts are at least 16 bars, even on tracks with 8-bar sections.
+    private var partBars: Int { max(16, sectionBars) }
+    private var partBar: Int { (step / 16) % partBars }
+    private var part: Part { Self.arc[(step / 16 / partBars) % Self.arc.count] }
+    private var easedOff: Bool { part == .breath || (part == .build && partBar < partBars / 2) }
+    /// Tracks without drums ease off by playing less instead.
+    private var handsResting: Bool { tp.drums == .none && easedOff }
+    private var thinning: Bool {
+        part == .full && (sectionBars / 2..<(sectionBars * 3 / 4)).contains(sectionBar)
+    }
+    /// Drums ease off (soft kick and hats, no snare) for a breath section and return halfway through the build.
+    private var drumsResting: Bool { easedOff }
+    private var melodyResting: Bool { thinning || handsResting || (part == .build && partBar < partBars / 4) }
 
     private func tick() {
         // Switch mode/track right away instead of waiting for the next chord boundary.
         if mode != activeMode || track != activeTrack || sessionPending { step = 0 }
         if step % (16 * tp.chordBars) == 0 { nextChord() }
         let s = step % 16
-        if s == 0 { newBar() }
+        if s == 0 {
+            newBar()
+            // Realign the pulse to the downbeat, gradually so it doesn't click.
+            amNudge = amPhase < 0.5 ? -amPhase : 1 - amPhase
+        }
 
-        if !thinning || s % 8 == 0 {
+        if !(thinning || handsResting) || s % 8 == 0 {
             switch tp.chordInst {
             case .ep: compEP(s)
             case .piano: compPiano(s)
@@ -456,16 +519,16 @@ public final class Synth: @unchecked Sendable {
         }
         if tp.arp && (!thinning || s % 2 == 0) { arpeggiate(s) }
 
-        if let inst = tp.melodyInst, !thinning {
-            let phraseBar = sectionBar % 4
-            let variation = sectionBar == 4 ? 2 : 0
-            if phraseBar == 0 && s == 0 {
-                triggerMelody(inst, offset: motif.first)
-            } else if activeMode != .sleep && activeTrack != .drone {
-                if phraseBar == 0 && s == motif.answerStep + variation {
-                    triggerMelody(inst, offset: motif.second)
-                } else if phraseBar == 1 && s == 4 {
-                    triggerMelody(inst, offset: sectionBar == 5 ? motif.first : motif.last)
+        if let inst = tp.melodyInst, !melodyResting {
+            // Eight-bar phrase: a two-bar statement, a rest, then an answer with a new ending.
+            let phraseBar = sectionBar % 8
+            if phraseBar % 4 < 2 {
+                let position = (phraseBar % 4) * 16 + s
+                let answering = phraseBar >= 4
+                let sparse = activeMode == .sleep || activeTrack == .drone
+                for n in 0..<(sparse ? 1 : motif.count) where Int(motif.steps[n]) == position {
+                    let ending = answering && n >= motif.count - 2
+                    triggerMelody(inst, offset: Int(ending ? motif.endings[n] : motif.offsets[n]))
                 }
             }
         }
@@ -476,7 +539,8 @@ public final class Synth: @unchecked Sendable {
     }
 
     private func newBar() {
-        if sectionBar == 0 { motif = Motif(using: &composition) }
+        // A new idea every other section, so each one comes back once.
+        if sectionBar == 0 && (step / 16 / sectionBars) % 2 == 0 { motif = Motif(using: &composition) }
         if sectionBar % 4 == 0 {
             drumVariant = Int.random(in: 0..<DrumPatterns.variantCount, using: &composition)
             arpPattern = Int.random(in: 0..<ArpPatterns.orders.count, using: &composition)
@@ -684,16 +748,17 @@ public final class Synth: @unchecked Sendable {
             if s == 15 && composition.nextUnit() < 0.2 { sv = 0.3 }      // ghost snare
             if hv == 0 && composition.nextUnit() < 0.12 { hv = 0.2 }     // ghost hat
         }
+        if drumsResting { kv *= 0.55; sv = 0; hv *= 0.6 }
         if activeTrack == .chill { kv *= 0.82; sv *= 0.64; hv *= 0.55 }
         if activeMode == .sleep { kv *= 0.55; sv *= 0.35; hv *= 0.25 }
         let gain = entranceGain
         if kv > 0 {
-            kickEnv = 1; kickPitch = 1; kickPhase = 0; kickVel = kv * gain
+            kickEnv = 1; kickPitch = 1; kickPhase = 0; kickVel = kv * gain * (0.93 + 0.1 * composition.nextUnit())
             if tp.drums == .house { duck = 1 }
         }
-        if sv > 0 { snareEnv = 1; snareTone = 1; snareVel = sv * gain }
+        if sv > 0 { snareEnv = 1; snareTone = 1; snareVel = sv * gain * (0.88 + 0.18 * composition.nextUnit()) }
         if hv > 0 {
-            hatEnv = 1; hatVel = hv * gain * (0.85 + 0.15 * composition.nextUnit())
+            hatEnv = 1; hatVel = hv * gain * (0.7 + 0.35 * composition.nextUnit())
             hatDecay = tp.drums == .house && DrumPatterns.houseOpen[s] ? hatOpen : hatClosed
         }
     }
@@ -746,12 +811,24 @@ public final class Synth: @unchecked Sendable {
         case .nylon: atkCoef = 0.016
         }
         let soft = activeMode == .sleep ? 0.5 : 1.0
+        // Hands are never exact: vary touch and timing. Arpeggios stay machine-tight.
+        let human = kind != .arp
+        let amp = human ? amp * (0.86 + 0.28 * composition.nextUnit()) : amp
+        let delay = human ? delay + Int(composition.nextUnit() * 0.014 * sampleRate) : delay
         notes[v] = Note(kind: kind, freq: freq, phase: 0, env: 1, decay: exp(-1 / (tau * sampleRate)),
                         atk: 0, atkCoef: atkCoef * 48000 / sampleRate, amp: amp * entranceGain, pan: pan,
                         delay: delay, active: true)
         notes[v].strike = min(1.25, amp * 16) * soft
         notes[v].hammer = 1
         notes[v].hammerDecay = exp(-1 / (0.008 * sampleRate))
+        let bank = kind == .piano ? piano : (kind == .ep ? electricPiano : nil)
+        if let bank, bank.ready {
+            let note = bank.note(frequency: freq, velocity: amp, sampleRate: sampleRate)
+            notes[v].sample = note.slot
+            notes[v].sampleStep = note.step
+            // The recording has its own attack and decay; the envelope only damps it gently.
+            notes[v].decay = exp(-1 / (tau * 2 * sampleRate))
+        }
         if kind == .nylon {
             let period = sampleRate / freq
             let length = max(2, min(stringStride, Int(period + 0.5)))
@@ -809,16 +886,34 @@ public final class Synth: @unchecked Sendable {
 
 // MARK: - DSP building blocks
 
+/// A two-bar melodic idea, held in fixed-size vectors so the audio thread never allocates.
 private struct Motif {
-    var first = 0, second = 2, last = 1, answerStep = 10
+    var count = 3
+    var steps = SIMD8<Int8>(0, 6, 16, 0, 0, 0, 0, 0)     // sixteenths from the start
+    var offsets = SIMD8<Int8>(0, 2, 1, 0, 0, 0, 0, 0)    // indexes into the melody notes
+    var endings = SIMD8<Int8>(0, 1, 0, 0, 0, 0, 0, 0)    // replace the last two in the answer
+
+    private static func gap(_ i: Int) -> Int { i == 0 ? 2 : (i < 3 ? 4 : (i == 3 ? 6 : 8)) }
+    private static func move(_ i: Int) -> Int { i == 0 ? -2 : (i < 3 ? -1 : (i < 5 ? 1 : i - 3)) }
 
     init() {}
 
     init(using rng: inout XorShift) {
-        first = Int.random(in: 0...2, using: &rng)
-        second = Int.random(in: 0...3, using: &rng)
-        last = Int.random(in: 0...2, using: &rng)
-        answerStep = rng.nextUnit() < 0.5 ? 6 : 10
+        count = Int.random(in: 3...5, using: &rng)
+        var step = 0, note = Int.random(in: 0...3, using: &rng)
+        for n in 0..<count {
+            steps[n] = Int8(step)
+            offsets[n] = Int8(note)
+            endings[n] = Int8(note)
+            step += Self.gap(Int.random(in: 0..<5, using: &rng))
+            // Mostly stepwise, with the odd leap.
+            let move = Self.move(Int.random(in: 0..<7, using: &rng))
+            note = note + move < 0 || note + move > 5 ? note - move : note + move
+            note = min(5, max(0, note))
+        }
+        // The answer steps down to rest on a low chord tone.
+        endings[count - 2] = 1
+        endings[count - 1] = 0
     }
 }
 
@@ -834,8 +929,67 @@ struct Note {
     var stringIndex = 0, stringLength = 0
     var allpass = 0.0, previousInput = 0.0, previousOutput = 0.0
     var body = 0.0, bodyVelocity = 0.0
+    var sample = -1                      // recording in use, or -1 for synthesis
+    var samplePos = 0.0, sampleStep = 0.0
     var delay = 0
     var active = false
+}
+
+/// Three-way Linkwitz-Riley (24 dB/octave) crossover. `all` is the three bands summed (flat
+/// magnitude, shifted phase) and `mid` is the middle band, in phase with it.
+struct BandSplit {
+    /// Two identical Butterworth sections in series.
+    private struct Slope {
+        var first: Biquad, second: Biquad
+        init(_ cutoff: Double, _ sampleRate: Double, highPass: Bool) {
+            first = Biquad(cutoff: cutoff, sampleRate: sampleRate, highPass: highPass)
+            second = first
+        }
+        @inline(__always) mutating func process(_ x: Double) -> Double { second.process(first.process(x)) }
+    }
+
+    private var below: Slope, above: Slope      // split at the low edge
+    private var midPass: Slope, topPass: Slope  // split at the high edge
+    private var belowLow: Slope, belowHigh: Slope  // gives the bottom band the same phase shift
+
+    init(low: Double, high: Double, sampleRate: Double) {
+        below = Slope(low, sampleRate, highPass: false)
+        above = Slope(low, sampleRate, highPass: true)
+        midPass = Slope(high, sampleRate, highPass: false)
+        topPass = Slope(high, sampleRate, highPass: true)
+        belowLow = midPass
+        belowHigh = topPass
+    }
+
+    @inline(__always) mutating func process(_ x: Double) -> (all: Double, mid: Double) {
+        let bottom = below.process(x), rest = above.process(x)
+        let mid = midPass.process(rest)
+        let all = belowLow.process(bottom) + belowHigh.process(bottom) + mid + topPass.process(rest)
+        return (all, mid)
+    }
+}
+
+struct Biquad {
+    private let b0, b1, b2, a1, a2: Double
+    private var z1 = 0.0, z2 = 0.0
+
+    init(cutoff: Double, sampleRate: Double, highPass: Bool) {
+        let w = 2 * .pi * cutoff / sampleRate
+        let c = cos(w), alpha = sin(w) / 2.0.squareRoot()
+        let a0 = 1 + alpha
+        b0 = (highPass ? 1 + c : 1 - c) / 2 / a0
+        b1 = (highPass ? -(1 + c) : 1 - c) / a0
+        b2 = b0
+        a1 = -2 * c / a0
+        a2 = (1 - alpha) / a0
+    }
+
+    @inline(__always) mutating func process(_ x: Double) -> Double {
+        let y = b0 * x + z1
+        z1 = b1 * x - a1 * y + z2
+        z2 = b2 * x - a2 * y
+        return y
+    }
 }
 
 /// Paul Kellet's economy pink-noise filter.
@@ -874,61 +1028,6 @@ final class DelayLine {
     @inline(__always) func write(_ x: Float) {
         buf[pos] = x
         pos += 1; if pos == size { pos = 0 }
-    }
-}
-
-/// Mono Freeverb (6 damped combs + 3 allpasses). Two instances with different
-/// spreads give a decorrelated stereo tail.
-final class Freeverb {
-    private struct Comb { var buf: UnsafeMutablePointer<Float>; var size: Int; var pos = 0; var store: Float = 0 }
-    private struct Allpass { var buf: UnsafeMutablePointer<Float>; var size: Int; var pos = 0 }
-    private var combs: UnsafeMutablePointer<Comb>
-    private var aps: UnsafeMutablePointer<Allpass>
-    private let feedback: Float = 0.88, damp: Float = 0.35
-
-    init(sampleRate: Double, spread: Int) {
-        let scale = sampleRate / 44100
-        let combLens = [1116, 1188, 1277, 1356, 1422, 1491]
-        let apLens = [556, 441, 341]
-        combs = .allocate(capacity: combLens.count)
-        aps = .allocate(capacity: apLens.count)
-        for (i, l) in combLens.enumerated() {
-            let n = Int(Double(l + spread) * scale)
-            let b = UnsafeMutablePointer<Float>.allocate(capacity: n); b.initialize(repeating: 0, count: n)
-            (combs + i).initialize(to: Comb(buf: b, size: n))
-        }
-        for (i, l) in apLens.enumerated() {
-            let n = Int(Double(l + spread) * scale)
-            let b = UnsafeMutablePointer<Float>.allocate(capacity: n); b.initialize(repeating: 0, count: n)
-            (aps + i).initialize(to: Allpass(buf: b, size: n))
-        }
-    }
-
-    deinit {
-        for i in 0..<6 { combs[i].buf.deallocate() }
-        for i in 0..<3 { aps[i].buf.deallocate() }
-        combs.deallocate(); aps.deallocate()
-    }
-
-    @inline(__always) func process(_ input: Double) -> Double {
-        let x = Float(input) * 0.02
-        var out: Float = 0
-        for i in 0..<6 {
-            let c = combs + i
-            let y = c.pointee.buf[c.pointee.pos]
-            c.pointee.store = y * (1 - damp) + c.pointee.store * damp
-            c.pointee.buf[c.pointee.pos] = x + c.pointee.store * feedback
-            c.pointee.pos += 1; if c.pointee.pos == c.pointee.size { c.pointee.pos = 0 }
-            out += y
-        }
-        for i in 0..<3 {
-            let a = aps + i
-            let b = a.pointee.buf[a.pointee.pos]
-            a.pointee.buf[a.pointee.pos] = out + b * 0.5
-            out = b - out
-            a.pointee.pos += 1; if a.pointee.pos == a.pointee.size { a.pointee.pos = 0 }
-        }
-        return Double(out)
     }
 }
 

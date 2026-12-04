@@ -4,10 +4,13 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+VERSION=1.1.1
+BUILD_STAMP=$(date -u +%y%m%d.%H%M%S)
 APP=build/Hum.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp Assets/*.m4a "$APP/Contents/Resources/"
+sed -n '/^## Credits$/,/^## License$/{ /^## License$/d; p; }' README.md > "$APP/Contents/Resources/Audio Credits.md"
 
 for arch in arm64 x86_64; do
   swiftc -O -swift-version 5 -parse-as-library \
@@ -28,8 +31,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleIdentifier</key><string>io.github.boyanangelov.hum</string>
   <key>CFBundleExecutable</key><string>Hum</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.0.0</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>$VERSION</string>
+  <key>HumBuildStamp</key><string>$BUILD_STAMP</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
@@ -38,4 +42,4 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 
 codesign --force --sign - "$APP" >/dev/null
-echo "Built $APP"
+echo "Built $APP v$VERSION ($BUILD_STAMP UTC)"

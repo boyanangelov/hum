@@ -26,11 +26,11 @@ public enum Track: Int, CaseIterable, Identifiable, Sendable {
         switch self {
         case .ambient: "Warm pads, glassy bells"
         case .lofi: "Rhodes, swung beats, vinyl"
-        case .piano: "Sparse felt-piano patterns"
+        case .piano: "Sparse grand-piano patterns"
         case .pulse: "Arpeggios, steady kick"
         case .drone: "Slow, deep, beatless"
         case .dream: "Tape-warped keys, slow bells"
-        case .chill: "Felt piano, soft beats, vinyl"
+        case .chill: "Grand piano, soft beats, vinyl"
         case .downtempo: "Syncopated drums, soft electric piano"
         case .acoustic: "Fingerpicked nylon strings, soft backing"
         }
@@ -58,47 +58,47 @@ public enum Track: Int, CaseIterable, Identifiable, Sendable {
             TrackParams(padLevel: 1, chordInst: nil, melodyInst: .bell, melodyDensity: 1,
                         drums: .none, arp: false, bassPlucked: false, bassLevel: 1,
                         swing: 0, tempoScale: 1, minBpm: 40, maxBpm: 100, crackle: 0,
-                        chordBars: 2, brightness: 1, wobble: 0, reverbScale: 1, gain: 1.0)
+                        chordBars: 2, brightness: 1, wobble: 0, reverbScale: 1, gain: 0.94)
         case .lofi:
             TrackParams(padLevel: 0.3, chordInst: .ep, melodyInst: .ep, melodyDensity: 0.55,
                         drums: .lofi, arp: false, bassPlucked: true, bassLevel: 1.3,
                         swing: 0.16, tempoScale: 1, minBpm: 62, maxBpm: 86, crackle: 1,
-                        chordBars: 1, brightness: 0.8, wobble: 0.0035, reverbScale: 0.6, gain: 1.15)
+                        chordBars: 1, brightness: 0.8, wobble: 0.0035, reverbScale: 0.6, gain: 1.03)
         case .piano:
             TrackParams(padLevel: 0.22, chordInst: .piano, melodyInst: .piano, melodyDensity: 0.7,
                         drums: .none, arp: false, bassPlucked: false, bassLevel: 0.45,
                         swing: 0, tempoScale: 0.9, minBpm: 42, maxBpm: 84, crackle: 0,
-                        chordBars: 2, brightness: 0.9, wobble: 0, reverbScale: 1.05, gain: 2.55)
+                        chordBars: 2, brightness: 0.9, wobble: 0, reverbScale: 1.05, gain: 2.65)
         case .pulse:
             TrackParams(padLevel: 0.6, chordInst: nil, melodyInst: .bell, melodyDensity: 0.35,
                         drums: .house, arp: true, bassPlucked: true, bassLevel: 1.1,
                         swing: 0, tempoScale: 1.45, minBpm: 96, maxBpm: 122, crackle: 0,
-                        chordBars: 2, brightness: 1.15, wobble: 0, reverbScale: 0.8, gain: 0.73)
+                        chordBars: 2, brightness: 1.15, wobble: 0, reverbScale: 0.8, gain: 0.68)
         case .drone:
             TrackParams(padLevel: 1.2, chordInst: nil, melodyInst: .bell, melodyDensity: 0.25,
                         drums: .none, arp: false, bassPlucked: false, bassLevel: 1.3,
                         swing: 0, tempoScale: 0.7, minBpm: 30, maxBpm: 70, crackle: 0,
-                        chordBars: 4, brightness: 0.7, wobble: 0, reverbScale: 1.4, gain: 0.85)
+                        chordBars: 4, brightness: 0.7, wobble: 0, reverbScale: 1.4, gain: 0.83)
         case .dream:
             TrackParams(padLevel: 0.7, chordInst: .ep, melodyInst: .bell, melodyDensity: 0.6,
                         drums: .none, arp: false, bassPlucked: false, bassLevel: 0.9,
                         swing: 0, tempoScale: 0.8, minBpm: 36, maxBpm: 80, crackle: 0.3,
-                        chordBars: 2, brightness: 0.85, wobble: 0.005, reverbScale: 1.4, gain: 1.4)
+                        chordBars: 2, brightness: 0.85, wobble: 0.005, reverbScale: 1.4, gain: 1.30)
         case .chill:
             TrackParams(padLevel: 0.2, chordInst: .piano, melodyInst: .piano, melodyDensity: 0.6,
                         drums: .lofi, arp: false, bassPlucked: true, bassLevel: 1.2,
                         swing: 0.14, tempoScale: 1, minBpm: 62, maxBpm: 88, crackle: 0.7,
-                        chordBars: 1, brightness: 0.8, wobble: 0.002, reverbScale: 0.8, gain: 1.4)
+                        chordBars: 1, brightness: 0.8, wobble: 0.002, reverbScale: 0.8, gain: 1.30)
         case .downtempo:
             TrackParams(padLevel: 0.35, chordInst: .ep, melodyInst: nil, melodyDensity: 0,
                         drums: .downtempo, arp: false, bassPlucked: true, bassLevel: 1,
                         swing: 0.06, tempoScale: 1.05, minBpm: 48, maxBpm: 88, crackle: 0,
-                        chordBars: 2, brightness: 0.8, wobble: 0, reverbScale: 0.7, gain: 1.55)
+                        chordBars: 2, brightness: 0.8, wobble: 0, reverbScale: 0.7, gain: 1.40)
         case .acoustic:
             TrackParams(padLevel: 0.22, chordInst: .nylon, melodyInst: nil, melodyDensity: 0,
                         drums: .none, arp: false, bassPlucked: false, bassLevel: 0.24,
                         swing: 0, tempoScale: 0.9, minBpm: 40, maxBpm: 80, crackle: 0,
-                        chordBars: 2, brightness: 0.9, wobble: 0, reverbScale: 0.75, gain: 3.0)
+                        chordBars: 2, brightness: 0.9, wobble: 0, reverbScale: 0.75, gain: 2.78)
         }
     }
 }
@@ -109,7 +109,8 @@ enum DrumKit: Int { case none, lofi, house, downtempo }
 extension Track {
     var sleepGain: Double {
         switch self {
-        case .ambient, .drone, .dream: 0.85
+        case .ambient, .dream: 0.85
+        case .drone: 0.97
         case .lofi, .pulse, .chill, .downtempo: 1.12
         default: 1
         }
