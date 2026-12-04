@@ -22,7 +22,7 @@ public enum NatureSound: Int, CaseIterable, Identifiable, Sendable {
         case .wind: "Wind"
         case .fire: "Fireplace"
         case .night: "Night"
-        case .train: "Old Train"
+        case .train: "Train"
         case .storm: "Thunderstorm"
         case .cafe: "Café"
         case .rainOnGlass: "Rain on Glass"

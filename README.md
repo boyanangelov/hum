@@ -53,7 +53,7 @@ Each clip is 30 seconds, rendered by Hum's engine:
 | Downtempo | Syncopated drums, plucked bass and sparse electric piano                      |
 | Acoustic | Fingerpicked nylon-string synth with a soft backing                             |
 
-**Nature scenes** play underneath the music and are never modulated: Rain, Rainy Street (cars hissing past with a Doppler shift), Ocean Surf, Seaside (lapping waves and gulls), Stream, Forest (birdsong), Wind, Fireplace, Night (crickets) Old Train (a moving steam train recorded inside an empty carriage), Thunderstorm, Café, and the synthesized Rain on Glass and Cabin Fan.
+**Nature scenes** play underneath the music and are never modulated: Rain, Rainy Street (rain and passing cars in a city evening), Ocean Surf, Seaside (lapping waves and gulls), Stream, Forest (birdsong), Wind, Fireplace, Night (crickets), Train (recorded inside a carriage), Thunderstorm, Café, and the synthesized Rain on Glass and Cabin Fan.
 
 **Controls:** volume; separate music, nature and noise levels; modulation strength; a session timer (25, 50, 90 or 120 minutes, ending with a gentle fade); and Launch at login. Press Space to play or pause while the menu is open.
 
@@ -113,12 +113,12 @@ Tick **Launch at login** in the menu. Hum registers itself as a login item throu
 
 ## Credits
 
-The nature loops use CC0 (public domain) field recordings on [Freesound](https://freesound.org), except Old Train, which is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). They were trimmed, loudness-matched, lightly compressed, cross-faded into loops and resampled to 32 kHz.
+The nature loops use CC0 (public domain) field recordings on [Freesound](https://freesound.org). They were trimmed, loudness-matched, lightly compressed, cross-faded into loops and resampled to 32 kHz.
 
 | Scene | Recording | By |
 |---|---|---|
 | Rain | [20260531 Raining in Bangkok 01](https://freesound.org/s/856405/) | kijjaz |
-| Rainy Street | [Semi-quiet street in city, cars passing by, light rain](https://freesound.org/s/258165/) | Pfannkuchn |
+| Rainy Street | [Raining In the City Ambience](https://freesound.org/s/607228/) | RyanKingArt |
 | Ocean Surf | [Ocean_coast_04_092025_0659AM](https://freesound.org/s/827530/) | YevgVerh |
 | Seaside | [Seaside soft waves](https://freesound.org/s/466649/) | anraana |
 | Stream | [Water stream](https://freesound.org/s/550756/) | chrov_ |
@@ -126,11 +126,11 @@ The nature loops use CC0 (public domain) field recordings on [Freesound](https:/
 | Wind | [mega wind 01](https://freesound.org/s/182123/) | Julien Nicolas |
 | Fireplace | [Aachen_Burning Fireplace Crackling Fire Sounds](https://freesound.org/s/501417/) | visionear |
 | Night | [Crickets At Night - Raw sound](https://freesound.org/s/522299/) | Defelozedd94 |
-| Old Train | [Interior Carriage Slow Moving Steam Train](https://freesound.org/people/kangaroovindaloo/sounds/442209/) | kangaroovindaloo (CC BY 4.0) |
+| Train | [inside a train](https://freesound.org/s/143205/) | bisanu6 |
 | Thunderstorm | [Thunderstorm Ambience 2](https://freesound.org/s/157002/) | chrscrwfrd18 |
 | Café | [MS STEREO Coffee Shop, 6 People, low chatter, refrigerator, barista movement](https://freesound.org/s/403065/) and [140812_Vienna_CafeZentral_R](https://freesound.org/s/252704/) | AwenAudio, blaukreuz |
 
-The bundled Old Train loop uses the stereo preview, trimmed, filtered, level-adjusted, cross-faded and re-encoded. The older Meditate demo uses [train_ride_inside](https://freesound.org/s/237600/) by fbtz (CC0).
+The Rainy Street and Train loops were made from Freesound's preview files. The older demos use earlier recordings: the Meditate demo uses [train_ride_inside](https://freesound.org/s/237600/) by fbtz (CC0).
 
 The piano notes are from the [Salamander Grand Piano V3](https://github.com/sfzinstruments/SalamanderGrandPiano) by Alexander Holm, licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Changes: a subset of notes and velocity layers, trimmed to under 7 seconds, faded out, level-adjusted, resampled to 32 kHz and encoded as AAC.
 
