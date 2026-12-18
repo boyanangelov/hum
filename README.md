@@ -69,9 +69,9 @@ Each clip is 30 seconds, rendered by Hum's engine:
 
 **Variations.** The second menu offers six arrangements per track. Try Lo-fi → Sunday for upright piano with brushes, Balcony for plucked strings, or Daydream for reversed electric piano fragments. Shuffle chooses a different variation and seed. During long sessions, a second instrument takes over selected phrases in a 24–36 minute cycle.
 
-**Explore** changes to a related track every 5–8 minutes while playing. It avoids the last three tracks, dips the music for transitions and leaves the sound layers running. It stops changing tracks during the last fifth of a timed session.
+**Auto** (formerly Explore) changes to a related track and a new mix of sound layers every 5–8 minutes while playing. It avoids the last three tracks and dips the music for transitions. It stops changing tracks during the last fifth of a timed session.
 
-**Favourites** saves the mode, track, seed, three sound layers, mix and modulation locally. Recalling a favourite turns Explore off and keeps your current master volume and timer. It recalls the musical arrangement, not the playback position or the exact point in a field recording.
+**Favourites** saves the mode, track, seed, three sound layers, mix and modulation locally. Recalling a favourite turns Auto off and keeps your current master volume and timer. It recalls the musical arrangement, not the playback position or the exact point in a field recording.
 
 **Sound layers.** Choose up to three scenes and set each level independently. Select Off to remove a layer. New synthesized scenes include Rain on a Tent, Car Roof, Rolling Thunder, Mountain Cabin, Bamboo Forest, Jungle Dawn, Underwater, Airplane Cabin, Spaceship, Quiet Library, City at Night, Sailing Boat, Snowstorm, Summer Meadow, Japanese Garden and Cathedral.
 

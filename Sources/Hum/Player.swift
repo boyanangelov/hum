@@ -241,6 +241,20 @@ final class Player: ObservableObject {
 
     func shuffle() { choose((variation + Int.random(in: 1...5)) % 6) }
 
+    /// Picks a fresh set of one to three different sound layers at gentle random levels.
+    func shuffleLayers() {
+        let pool = NatureSound.allCases.filter { $0 != .none }
+        var picks = Array(pool.shuffled().prefix(Int.random(in: 1...3)))
+        // Avoid landing on exactly the same first layer.
+        if picks.first == nature, let swap = pool.filter({ $0 != nature }).randomElement() { picks[0] = swap }
+        func level() -> Double { Double.random(in: 0.35...0.8) }
+        nature = picks[0]; natureLevel = level()
+        second = picks.count > 1 ? picks[1] : .none
+        third = picks.count > 2 ? picks[2] : .none
+        if picks.count > 1 { level2 = level() }
+        if picks.count > 2 { level3 = level() }
+    }
+
     func select(_ next: Track) {
         recent = Array((recent + [track]).suffix(3))
         track = next
@@ -259,6 +273,7 @@ final class Player: ObservableObject {
                 guard let self, self.exploring, self.isPlaying else { return }
                 let options = self.track.neighbours.filter { $0 != self.track && !self.recent.contains($0) }
                 if let next = options.randomElement() { self.select(next) } else { self.shuffle() }
+                self.shuffleLayers()
             }
             self.exploreWork = change
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5, execute: change)

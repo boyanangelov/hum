@@ -47,9 +47,9 @@ struct MenuView: View {
             HStack {
                 Button { player.shuffle() } label: { Label("Shuffle", systemImage: "shuffle") }
                     .help("New arrangement of this track")
-                Toggle("Explore", isOn: $player.exploring)
+                Toggle("Auto", isOn: $player.exploring)
                     .toggleStyle(.button)
-                    .help("Move to a related track every 5–8 minutes during playback")
+                    .help("Every 5–8 minutes, move to a related track and a new mix of sound layers")
                 Spacer()
                 Menu {
                     Button("Save current mix") { player.favourite() }
@@ -69,7 +69,17 @@ struct MenuView: View {
             }
             .controlSize(.small)
 
-            section("Sound layers", detail: "Choose up to three")
+            HStack(alignment: .firstTextBaseline) {
+                Text("SOUND LAYERS").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                Spacer()
+                Text("Choose up to three").font(.caption2).foregroundStyle(.secondary)
+                Button { player.shuffleLayers() } label: { Image(systemName: "shuffle") }
+                    .buttonStyle(.borderless)
+                    .controlSize(.small)
+                    .help("Shuffle the sound layers")
+                    .accessibilityLabel("Shuffle sound layers")
+            }
+            .padding(.bottom, -6)
             VStack(spacing: 5) {
                 layer(1, $player.nature, $player.natureLevel)
                 layer(2, $player.second, $player.level2)
@@ -145,7 +155,7 @@ struct MenuView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(player.mode.title) · \(player.track.title)").font(.headline)
-                Text(player.track.variationName(player.variation) + (player.exploring ? " · Exploring" : ""))
+                Text(player.track.variationName(player.variation) + (player.exploring ? " · Auto" : ""))
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
