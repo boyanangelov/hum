@@ -5,6 +5,8 @@ public enum NatureSound: Int, CaseIterable, Identifiable, Sendable {
     // New cases are appended: raw values are persisted and used by hum-render.
     case none, rain, rainyStreet, ocean, sea, stream, forest, wind, fire, night, train, storm, cafe, rainOnGlass, cabinFan
 
+    case tent, roof, thunder, cabin, bamboo, jungle, underwater, plane, spaceship, reading, city, sailing, blizzard, meadow, garden, cathedral
+
     public var id: Int { rawValue }
 
     /// Name of the bundled loop (without extension), if the scene has a real recording.
@@ -27,6 +29,22 @@ public enum NatureSound: Int, CaseIterable, Identifiable, Sendable {
         case .cafe: "Café"
         case .rainOnGlass: "Rain on Glass"
         case .cabinFan: "Cabin Fan"
+        case .tent: "Rain on a Tent"
+        case .roof: "Car Roof"
+        case .thunder: "Rolling Thunder"
+        case .cabin: "Mountain Cabin"
+        case .bamboo: "Bamboo Forest"
+        case .jungle: "Jungle Dawn"
+        case .underwater: "Underwater"
+        case .plane: "Airplane Cabin"
+        case .spaceship: "Spaceship"
+        case .reading: "Quiet Library"
+        case .city: "City at Night"
+        case .sailing: "Sailing Boat"
+        case .blizzard: "Snowstorm"
+        case .meadow: "Summer Meadow"
+        case .garden: "Japanese Garden"
+        case .cathedral: "Cathedral"
         }
     }
 
@@ -47,6 +65,7 @@ public enum NatureSound: Int, CaseIterable, Identifiable, Sendable {
         case .cafe: "cup.and.saucer"
         case .rainOnGlass: "window.vertical.closed"
         case .cabinFan: "fan"
+        default: "waveform"
         }
     }
 
@@ -68,6 +87,7 @@ public enum NatureSound: Int, CaseIterable, Identifiable, Sendable {
         case .cafe: 1.4
         case .rainOnGlass: 0.78
         case .cabinFan: 1.20
+        default: 1
         }
     }
 }
@@ -212,6 +232,74 @@ final class NatureGen {
         case .storm: storm(pl, pr, &l, &r)
         case .rainOnGlass: rainOnGlass(pl, pr, &l, &r)
         case .cabinFan: cabinFan(pl, pr, &l, &r)
+        case .tent, .roof:
+            let metal = kind == .roof
+            rainOnGlass(pl, pr, &l, &r)
+            l *= 0.6; r *= 0.6
+            if rng.nextUnit() < (metal ? 24 : 48) * gust / sr {
+                spawn(freq: (metal ? 540 : 190) + 160 * rng.nextUnit(), sweep: -5,
+                      tau: metal ? 0.032 : 0.014, amp: 0.039, noise: !metal, lp: 980)
+            }
+        case .thunder, .underwater:
+            lpL += (brownL - lpL) * a100; lpR += (brownR - lpR) * a100
+            l += lpL * gust; r += lpR * gust
+            if kind == .underwater && rng.nextUnit() < 3 / sr {
+                spawn(freq: 160 + 490 * rng.nextUnit(), sweep: 2.4, tau: 0.085, amp: 0.04, noise: false)
+            }
+        case .cabin, .blizzard:
+            wind(pl, pr, &l, &r)
+            if kind == .cabin {
+                l *= 0.34; r *= 0.34
+                if rng.nextUnit() < 3 / sr { spawn(freq: 0, sweep: 0, tau: 0.018, amp: 0.045, noise: true, lp: 1400) }
+            } else {
+                l = l * 0.52 + pl * 0.22 * gust; r = r * 0.52 + pr * 0.22 * gust
+            }
+        case .bamboo, .jungle, .meadow:
+            forest(pl, pr, &l, &r)
+            if kind == .bamboo && rng.nextUnit() < 0.55 / sr {
+                spawn(freq: 350 + 310 * rng.nextUnit(), sweep: -0.22, tau: 0.13, amp: 0.046, noise: false)
+            }
+            if kind != .bamboo {
+                var a = 0.0, b = 0.0
+                night(&a, &b)
+                let insects = kind == .jungle ? 0.77 : 0.24
+                l += a * insects; r += b * insects
+                if kind == .jungle && rng.nextUnit() < 5 / sr {
+                    spawn(freq: 740 + 400 * rng.nextUnit(), sweep: 5, tau: 0.024, amp: 0.027, noise: false)
+                }
+            }
+        case .plane, .spaceship, .cathedral, .reading:
+            lpL += (pl - lpL) * a500; lpR += (pr - lpR) * a500
+            let motor = kind == .plane || kind == .spaceship
+            let air = motor ? 0.78 : 0.22
+            l += lpL * air; r += lpR * air
+            fanPhase += (kind == .plane ? 83 : 55) / sr
+            if fanPhase >= 1 { fanPhase -= 1 }
+            let phase = fanPhase * 2 * Double.pi
+            if motor {
+                let hum = 0.023 * sin(phase) + 0.009 * sin(phase * 2)
+                l += hum + 0.24 * brownL; r += hum + 0.24 * brownR
+                if kind == .spaceship {
+                    l += 0.014 * sin(3 * phase + gust * 4); r += 0.014 * sin(3 * phase - gust * 4)
+                }
+            } else if kind == .reading {
+                if rng.nextUnit() < 0.18 / sr { spawn(freq: 0, sweep: 0, tau: 0.16, amp: 0.024, noise: true, lp: 2200) }
+            } else {
+                l += 0.012 * sin(phase * 2) * gust; r += 0.012 * sin(phase * 2) * gust
+                if rng.nextUnit() < 0.09 / sr { spawn(freq: 330, sweep: 0, tau: 2.4, amp: 0.022, noise: false) }
+            }
+        case .city:
+            rainyStreet(pl, pr, wl, wr, &l, &r)
+            l = 0.36 * l + 0.35 * brownL; r = 0.36 * r + 0.35 * brownR
+        case .sailing:
+            ocean(pl, pr, wl, wr, &l, &r)
+            l *= 0.55; r *= 0.55
+            if rng.nextUnit() < 0.33 / sr { spawn(freq: 126, sweep: 0.55, tau: 0.23, amp: 0.038, noise: false) }
+        case .garden:
+            stream(pl, pr, &l, &r)
+            if rng.nextUnit() < 0.14 / sr {
+                spawn(freq: rng.nextUnit() < 0.5 ? 660 : 880, sweep: 0, tau: 1.25, amp: 0.025, noise: false)
+            }
         case .cafe: break   // recording only; silent until it has loaded
         }
         renderBlips(&l, &r)
@@ -541,7 +629,7 @@ final class NatureGen {
         eventPhase = 0
         lumpTimer = 0
         switch kind {
-        case .rain, .rainyStreet, .storm:
+        case .rain, .rainyStreet, .storm, .thunder:
             eventDur = Int(sr * 18); eventTau = 2.2 + 1.6 * rng.nextUnit(); eventAmp = 0.5 + 0.5 * rng.nextUnit()
         case .sea:
             eventDur = Int(sr * 4.5)
@@ -567,7 +655,7 @@ final class NatureGen {
         let t = Double(eventT) / sr
         let amp = eventGain
         switch kind {
-        case .rain, .rainyStreet, .storm:
+        case .rain, .rainyStreet, .storm, .thunder:
             // Distant thunder: a slow-swelling rumble with rolling lumps and no crack.
             let a = min(1, t / 2.0), att = a * a * (3 - 2 * a)
             let env = att * exp(-max(0, t - 2.0) / eventTau)
@@ -671,6 +759,7 @@ final class NatureGen {
         eventT = -1; eventLP = (0, 0)
         switch kind {
         case .rain, .rainyStreet: (eventMin, eventMax) = (150, 360)
+        case .thunder: (eventMin, eventMax) = (9, 24)
         case .storm: (eventMin, eventMax) = (25, 70)
         case .sea: (eventMin, eventMax) = (200, 420)
         case .night: (eventMin, eventMax) = (70, 160)

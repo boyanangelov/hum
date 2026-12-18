@@ -29,19 +29,51 @@ struct MenuView: View {
             }
 
             section("Track", detail: player.track.subtitle)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
-                ForEach(Track.allCases) { t in
-                    Chip(symbol: t.symbol, title: t.title, selected: player.track == t) { player.track = t }
+            HStack {
+                Menu {
+                    ForEach(Track.allCases) { t in
+                        Button { player.select(t) } label: {
+                            Label(t.title, systemImage: t == player.track ? "checkmark" : t.symbol)
+                        }
+                    }
+                } label: { Label(player.track.title, systemImage: player.track.symbol) }
+                Menu(player.track.variationName(player.variation)) {
+                    ForEach(0..<6, id: \.self) { i in
+                        Button(player.track.variationName(i)) { player.choose(i) }
+                    }
                 }
             }
 
-            section("Nature", detail: player.nature.title)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 7), spacing: 6) {
-                ForEach(NatureSound.allCases) { n in
-                    Chip(symbol: n.symbol, title: nil, selected: player.nature == n) { player.nature = n }
-                        .help(n.title)
-                        .accessibilityLabel(n.title)
-                }
+            HStack {
+                Button { player.shuffle() } label: { Label("Shuffle", systemImage: "shuffle") }
+                    .help("New arrangement of this track")
+                Toggle("Explore", isOn: $player.exploring)
+                    .toggleStyle(.button)
+                    .help("Move to a related track every 5–8 minutes during playback")
+                Spacer()
+                Menu {
+                    Button("Save current mix") { player.favourite() }
+                    if !player.favourites.isEmpty {
+                        Divider()
+                        ForEach(player.favourites) { f in
+                            Button(f.title) { player.recall(f) }
+                        }
+                        Menu("Remove favourite") {
+                            ForEach(player.favourites) { f in
+                                Button(f.title) { player.remove(f) }
+                            }
+                        }
+                    }
+                } label: { Label("Favourites", systemImage: "star") }
+                .fixedSize()
+            }
+            .controlSize(.small)
+
+            section("Sound layers", detail: "Choose up to three")
+            VStack(spacing: 5) {
+                layer(1, $player.nature, $player.natureLevel)
+                layer(2, $player.second, $player.level2)
+                layer(3, $player.third, $player.level3)
             }
 
             Divider()
@@ -49,7 +81,6 @@ struct MenuView: View {
             VStack(spacing: 6) {
                 slider("Volume", "speaker.wave.2", $player.volume)
                 slider("Music", "music.note", $player.musicLevel)
-                slider("Nature", "leaf", $player.natureLevel)
                 slider("Noise", "wind", $player.ambience)
                 slider("Modulation", "waveform.path.ecg", $player.intensity)
             }
@@ -88,7 +119,7 @@ struct MenuView: View {
             }
         }
         .padding(16)
-        .frame(width: 340)
+        .frame(width: 364)
     }
 
     private var versionLabel: String {
@@ -114,7 +145,7 @@ struct MenuView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(player.mode.title) · \(player.track.title)").font(.headline)
-                Text(player.nature == .none ? "No nature sounds" : "with \(player.nature.title)")
+                Text(player.track.variationName(player.variation) + (player.exploring ? " · Exploring" : ""))
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
@@ -133,6 +164,22 @@ struct MenuView: View {
             Text(detail).font(.caption2).foregroundStyle(.secondary)
         }
         .padding(.bottom, -6)
+    }
+
+    private func layer(_ number: Int, _ scene: Binding<NatureSound>, _ level: Binding<Double>) -> some View {
+        HStack(spacing: 10) {
+            Menu(scene.wrappedValue.title) {
+                ForEach(NatureSound.allCases) { item in
+                    Button(item.title) { scene.wrappedValue = item }
+                }
+            }
+            .frame(width: 158)
+            .accessibilityLabel("Sound layer \(number), \(scene.wrappedValue.title)")
+            Slider(value: level, in: 0...1)
+                .disabled(scene.wrappedValue == .none)
+                .accessibilityLabel("Layer \(number) volume")
+        }
+        .controlSize(.small)
     }
 
     private func slider(_ title: String, _ icon: String, _ value: Binding<Double>) -> some View {

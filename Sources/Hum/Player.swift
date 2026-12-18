@@ -2,12 +2,34 @@ import AVFoundation
 import Combine
 import ServiceManagement
 
+struct Favourite: Codable, Identifiable {
+    let id: UUID
+    let seed: UInt64
+    let mode, track, first, second, third: Int
+    let music, level1, level2, level3, noise, modulation: Double
+
+    var title: String {
+        guard let style = Track(rawValue: track), let mode = Mode(rawValue: mode) else { return "Unknown" }
+        return "\(mode.title) · \(style.title) · \(style.variationName(Int(seed % 6))) · \(seed % 10000)"
+    }
+}
+
 @MainActor
 final class Player: ObservableObject {
     @Published private(set) var isPlaying = false
     @Published var mode: Mode { didSet { synth.mode = mode; save() } }
-    @Published var track: Track { didSet { synth.track = track; loadInstruments(); save() } }
+    @Published var track: Track { didSet { synth.track = track; save() } }
     @Published var nature: NatureSound { didSet { synth.nature = nature; loadSample(nature); save() } }
+    @Published var second: NatureSound { didSet { synth.secondScene = second; loadSample(second, layer: 1); save() } }
+    @Published var third: NatureSound { didSet { synth.thirdScene = third; loadSample(third, layer: 2); save() } }
+    @Published var level2: Double { didSet { synth.secondLevel = level2; save() } }
+    @Published var level3: Double { didSet { synth.thirdLevel = level3; save() } }
+    @Published private(set) var seed: UInt64 { didSet { synth.arrangementSeed = seed } }
+    @Published private(set) var favourites: [Favourite] = []
+    @Published var exploring = false { didSet { scheduleExplore() } }
+    private var exploreWork: DispatchWorkItem?
+    private var recent: [Track] = []
+    private var lastPlayedSeed: UInt64?
     @Published var volume: Double { didSet { synth.volume = volume; save() } }
     @Published var musicLevel: Double { didSet { synth.musicLevel = musicLevel; save() } }
     @Published var natureLevel: Double { didSet { synth.natureLevel = natureLevel; save() } }
@@ -28,15 +50,25 @@ final class Player: ObservableObject {
 
     private let engine = AVAudioEngine()
     private let synth: Synth
+    private var timerDuration = 0.0
     private var ticker: Timer?
     private var stopWork: DispatchWorkItem?
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
 
-    init() {
-        let d = UserDefaults.standard
+    init(defaults d: UserDefaults = .standard) {
+        defaults = d
         mode = Mode(rawValue: d.integer(forKey: "mode")) ?? .focus
         track = Track(rawValue: d.integer(forKey: "track")) ?? .ambient
         nature = NatureSound(rawValue: d.integer(forKey: "nature")) ?? .none
+        second = NatureSound(rawValue: d.integer(forKey: "second")) ?? .none
+        third = NatureSound(rawValue: d.integer(forKey: "third")) ?? .none
+        level2 = d.object(forKey: "level2") as? Double ?? 0.5
+        level3 = d.object(forKey: "level3") as? Double ?? 0.5
+        let initialSeed = UInt64.random(in: 1...UInt64.max)
+        seed = initialSeed
+        if let data = d.data(forKey: "favourites") {
+            favourites = (try? JSONDecoder().decode([Favourite].self, from: data)) ?? []
+        }
         volume = d.object(forKey: "volume") as? Double ?? 0.7
         musicLevel = d.object(forKey: "musicLevel") as? Double ?? 1.0
         natureLevel = d.object(forKey: "natureLevel") as? Double ?? 0.7
@@ -45,7 +77,9 @@ final class Player: ObservableObject {
 
         let rate = engine.outputNode.outputFormat(forBus: 0).sampleRate
         let sr = rate > 0 ? rate : 48000
-        synth = Synth(sampleRate: sr)
+        synth = Synth(sampleRate: sr, seed: initialSeed)
+        synth.secondScene = second; synth.thirdScene = third
+        synth.secondLevel = level2; synth.thirdLevel = level3
         synth.mode = mode
         synth.track = track
         synth.nature = nature
@@ -55,6 +89,8 @@ final class Player: ObservableObject {
         synth.intensity = intensity
         synth.ambience = ambience
         loadSample(nature)
+        loadSample(second, layer: 1)
+        loadSample(third, layer: 2)
         loadInstruments()
 
         let format = AVAudioFormat(standardFormatWithSampleRate: sr, channels: 2)!
@@ -103,19 +139,20 @@ final class Player: ObservableObject {
 
     // MARK: Nature recordings
 
-    private var sampleRequested = Set<NatureSound>()
+    private var cleanup: DispatchWorkItem?
+    private var sampleRequested = Array(repeating: Set<NatureSound>(), count: 3)
 
     /// Decode the bundled recording for a scene the first time it's needed, off the main thread.
     /// Only the selected scene stays in memory: the others are freed a few seconds after you move on.
-    private func loadSample(_ scene: NatureSound) {
+    private func loadSample(_ scene: NatureSound, layer: Int = 0) {
         let synth = self.synth
-        if let name = scene.sampleName, !sampleRequested.contains(scene),
+        if let name = scene.sampleName, !sampleRequested[layer].contains(scene),
            let url = Bundle.main.url(forResource: name, withExtension: "m4a") {
-            sampleRequested.insert(scene)
-            DispatchQueue.global(qos: .utility).async {
+            sampleRequested[layer].insert(scene)
+            DispatchQueue.global(qos: .utility).async { [weak self] in
                 guard let sample = SceneSample.load(url: url) else { NSLog("Hum: could not load \(name).m4a"); return }
                 DispatchQueue.main.async { [weak self] in
-                    synth.setSceneSample(scene, sample)
+                    synth.setSceneSample(scene, sample, layer: layer)
                     self?.scheduleSampleCleanup()
                 }
             }
@@ -124,38 +161,37 @@ final class Player: ObservableObject {
     }
 
     private func scheduleSampleCleanup() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+        cleanup?.cancel()
+        let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
-            for scene in NatureSound.allCases where scene != self.nature && self.synth.hasSceneSample(scene) {
-                self.synth.releaseSceneSample(scene)
-                self.sampleRequested.remove(scene)
+            for (layer, current) in [self.nature, self.second, self.third].enumerated() {
+                for scene in self.sampleRequested[layer] where scene != current && self.synth.hasSceneSample(scene, layer: layer) {
+                    self.synth.releaseSceneSample(scene, layer: layer)
+                    self.sampleRequested[layer].remove(scene)
+                }
             }
         }
+        cleanup = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6, execute: work)
     }
 
     // MARK: Instrument recordings
 
-    private var instrumentsRequested = Set<String>()
-
-    /// Decode an instrument's notes the first time a track that uses it is selected, off the
-    /// main thread.
+    // All styles can draw from multiple banks. Decode once, away from the render thread.
     private func loadInstruments() {
-        let instrument: SampledInstrument
-        let key: String
-        switch track {
-        case .piano, .chill: (instrument, key) = (.piano, "piano")
-        case .lofi, .dream, .downtempo: (instrument, key) = (.electricPiano, "ep")
-        default: return
-        }
-        guard instrumentsRequested.insert(key).inserted else { return }
         let synth = self.synth
-        DispatchQueue.global(qos: .utility).async {
-            for midi in instrument.roots {
-                for layer in 0..<instrument.layers {
-                    let name = instrument.name(midi: midi, layer: layer)
-                    guard let url = Bundle.main.url(forResource: name, withExtension: "m4a"),
-                          let sample = SceneSample.load(url: url) else { NSLog("Hum: could not load \(name).m4a"); return }
-                    synth.setSample(instrument, midi: midi, layer: layer, sample)
+        DispatchQueue.global(qos: .userInitiated).async {
+            for (_, instrument) in SampledInstrument.library {
+                for midi in instrument.roots {
+                    for layer in 0..<instrument.layers {
+                        let name = instrument.name(midi: midi, layer: layer)
+                        guard let url = Bundle.main.url(forResource: name, withExtension: "m4a"),
+                              let sample = SceneSample.load(url: url) else {
+                            NSLog("Hum: missing sample \(name)")
+                            continue
+                        }
+                        synth.setSample(instrument, midi: midi, layer: layer, sample)
+                    }
                 }
             }
         }
@@ -167,18 +203,23 @@ final class Player: ObservableObject {
 
     func play() {
         stopWork?.cancel()
+        if !isPlaying && !synth.isAudible && lastPlayedSeed == seed { shuffle() }
+        lastPlayedSeed = seed
         synth.fadeSeconds = 2
         synth.isPlaying = true
         if !engine.isRunning {
             do { try engine.start() } catch { NSLog("Hum: engine start failed: \(error)"); return }
         }
         isPlaying = true
+        scheduleExplore()
     }
 
     func pause(fade: Double = 1.5) {
+        lastPlayedSeed = seed
         synth.fadeSeconds = fade
         synth.isPlaying = false
         isPlaying = false
+        scheduleExplore()
         cancelTimer()
         // Stop the engine once the fade is done so we use no CPU while idle.
         let work = DispatchWorkItem { [weak self] in
@@ -189,11 +230,82 @@ final class Player: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + fade + 0.5, execute: work)
     }
 
+    // MARK: Arrangements
+
+    var variation: Int { Int(seed % 6) }
+
+    func choose(_ index: Int) {
+        seed = UInt64.random(in: 1...((UInt64.max - 5) / 6)) * 6 + UInt64(index)
+        scheduleExplore()
+    }
+
+    func shuffle() { choose((variation + Int.random(in: 1...5)) % 6) }
+
+    func select(_ next: Track) {
+        recent = Array((recent + [track]).suffix(3))
+        track = next
+        shuffle()
+    }
+
+    private func scheduleExplore() {
+        exploreWork?.cancel()
+        synth.transitionLevel = 1
+        guard exploring, isPlaying else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.isPlaying, self.exploring else { return }
+            if self.synth.sessionProgress >= 0.8 { self.scheduleExplore(); return }
+            self.synth.transitionLevel = 0.25
+            let change = DispatchWorkItem { [weak self] in
+                guard let self, self.exploring, self.isPlaying else { return }
+                let options = self.track.neighbours.filter { $0 != self.track && !self.recent.contains($0) }
+                if let next = options.randomElement() { self.select(next) } else { self.shuffle() }
+            }
+            self.exploreWork = change
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5, execute: change)
+        }
+        exploreWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Double.random(in: 300...480), execute: work)
+    }
+
+    func favourite() {
+        let item = Favourite(id: UUID(), seed: seed, mode: mode.rawValue, track: track.rawValue,
+                             first: nature.rawValue, second: second.rawValue, third: third.rawValue,
+                             music: musicLevel, level1: natureLevel, level2: level2, level3: level3,
+                             noise: ambience, modulation: intensity)
+        favourites.insert(item, at: 0)
+        saveFavourites()
+    }
+
+    func remove(_ item: Favourite) {
+        favourites.removeAll { $0.id == item.id }
+        saveFavourites()
+    }
+
+    private func saveFavourites() {
+        defaults.set(try? JSONEncoder().encode(favourites), forKey: "favourites")
+    }
+
+    func recall(_ item: Favourite) {
+        exploring = false
+        mode = Mode(rawValue: item.mode) ?? .focus
+        track = Track(rawValue: item.track) ?? .ambient
+        lastPlayedSeed = nil
+        seed = item.seed
+        nature = NatureSound(rawValue: item.first) ?? .none
+        second = NatureSound(rawValue: item.second) ?? .none
+        third = NatureSound(rawValue: item.third) ?? .none
+        musicLevel = item.music; natureLevel = item.level1
+        level2 = item.level2; level3 = item.level3
+        ambience = item.noise; intensity = item.modulation
+    }
+
     // MARK: Timer
 
     func startTimer(minutes: Int) {
         now = Date()
-        timerEnd = now.addingTimeInterval(TimeInterval(minutes * 60))
+        timerDuration = TimeInterval(minutes * 60)
+        timerEnd = now.addingTimeInterval(timerDuration)
+        synth.sessionProgress = 0
         if !isPlaying { play() }
         ticker?.invalidate()
         ticker = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
@@ -204,11 +316,14 @@ final class Player: ObservableObject {
     func cancelTimer() {
         ticker?.invalidate(); ticker = nil
         timerEnd = nil
+        synth.sessionProgress = -1
     }
 
     private func tick() {
         now = Date()
-        if let end = timerEnd, now >= end {
+        guard let end = timerEnd else { return }
+        synth.sessionProgress = min(1, max(0, 1 - end.timeIntervalSince(now) / timerDuration))
+        if now >= end {
             pause(fade: mode == .sleep ? 30 : 8)   // gentle fade-out
         }
     }
@@ -223,6 +338,10 @@ final class Player: ObservableObject {
         defaults.set(mode.rawValue, forKey: "mode")
         defaults.set(track.rawValue, forKey: "track")
         defaults.set(nature.rawValue, forKey: "nature")
+        defaults.set(second.rawValue, forKey: "second")
+        defaults.set(third.rawValue, forKey: "third")
+        defaults.set(level2, forKey: "level2")
+        defaults.set(level3, forKey: "level3")
         defaults.set(volume, forKey: "volume")
         defaults.set(musicLevel, forKey: "musicLevel")
         defaults.set(natureLevel, forKey: "natureLevel")

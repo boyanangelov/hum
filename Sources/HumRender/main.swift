@@ -1,7 +1,7 @@
 
 import Foundation
 
-// Usage: hum-render <mode 0-3> <track 0-8> <nature 0-14> <seconds> <out.wav>
+// Usage: hum-render <mode 0-3> <track 0-20> <nature 0-30> <seconds> <out.wav>
 // Env: VOL, MUSIC, NATURE, NOISE, INTENSITY (0...1), SEED (UInt64). SCHEDULE="t play;t mode N;t track N;t nature N;..."
 // replays setting changes at the given times in seconds (starts paused if it has a play event). Renders offline to 16-bit WAV and prints
 // levels and render speed.
@@ -14,6 +14,7 @@ let nature = NatureSound(rawValue: Int(arg(3, "0")) ?? 0) ?? .none
 let seconds = Double(arg(4, "30")) ?? 30
 let outPath = arg(5, "hum.wav")
 
+let session = env("SESSION", 0)  // timer duration in seconds
 let sr = 48000.0
 let seed = ProcessInfo.processInfo.environment["SEED"].flatMap { UInt64($0) }
 let synth = Synth(sampleRate: sr, seed: seed)
@@ -21,6 +22,10 @@ synth.intensity = env("INTENSITY", 0.7)
 synth.mode = mode
 synth.track = track
 synth.nature = nature
+synth.secondScene = NatureSound(rawValue: Int(env("SCENE2", 0))) ?? .none
+synth.thirdScene = NatureSound(rawValue: Int(env("SCENE3", 0))) ?? .none
+synth.secondLevel = env("LEVEL2", 0.5)
+synth.thirdLevel = env("LEVEL3", 0.5)
 synth.musicLevel = env("MUSIC", 1)
 synth.natureLevel = env("NATURE", 0.6)
 synth.isPlaying = true
@@ -33,6 +38,12 @@ if ProcessInfo.processInfo.environment["SAMPLES"] != "0" {
         let p = e.split(separator: " ")
         if p.count == 3, p[1] == "nature", let n = Int(p[2]), let sc = NatureSound(rawValue: n) { scenes.insert(sc) }
     }
+    for (layer, scene) in [synth.secondScene, synth.thirdScene].enumerated() {
+        if let name = scene.sampleName,
+           let sample = SceneSample.load(url: URL(fileURLWithPath: "Assets/\(name).m4a")) {
+            synth.setSceneSample(scene, sample, layer: layer + 1)
+        }
+    }
     for sc in scenes {
         guard let name = sc.sampleName,
               let c = SceneSample.load(url: URL(fileURLWithPath: "Assets/\(name).m4a")) else { continue }
@@ -40,8 +51,9 @@ if ProcessInfo.processInfo.environment["SAMPLES"] != "0" {
     }
 }
 // PIANO=0 and EPIANO=0 keep the synthesized instruments.
-for (instrument, key) in [(SampledInstrument.piano, "PIANO"), (SampledInstrument.electricPiano, "EPIANO")]
-where ProcessInfo.processInfo.environment[key] != "0" {
+for (kind, instrument) in SampledInstrument.library {
+    let key = kind == .ep ? "EPIANO" : kind == .piano ? "PIANO" : "ORCHESTRA"
+    if ProcessInfo.processInfo.environment[key] == "0" { continue }
     for midi in instrument.roots {
         for layer in 0..<instrument.layers {
             let name = instrument.name(midi: midi, layer: layer)
@@ -79,6 +91,13 @@ while done < total {
         case "track": synth.track = Track(rawValue: e.2) ?? .ambient
         case "nature": synth.nature = NatureSound(rawValue: e.2) ?? .none
         default: break
+        }
+    }
+    if session > 0 {
+        synth.sessionProgress = min(1, now / session)
+        if now >= session {
+            synth.fadeSeconds = synth.mode == .sleep ? 30 : 8
+            synth.isPlaying = false
         }
     }
     let n = min(block, total - done)

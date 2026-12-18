@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION=1.1.1
+VERSION=2.0.0
 BUILD_STAMP=$(date -u +%y%m%d.%H%M%S)
 APP=build/Hum.app
 rm -rf "$APP"

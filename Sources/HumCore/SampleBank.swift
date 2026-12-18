@@ -4,7 +4,7 @@ import Foundation
 public struct SampledInstrument: Sendable {
     let prefix: String
     public let roots: [Int]
-    public let layers = 2
+    public var layers: Int { hardAbove > 1 ? 1 : 2 }
     /// How far each root is from equal temperament, in cents, measured from the shipped files.
     /// Playback corrects it to match the other voices.
     let cents: [Double]
@@ -25,6 +25,26 @@ public struct SampledInstrument: Sendable {
         prefix: "ep", roots: [29, 35, 40, 45, 50, 55, 59, 62, 65, 71, 76, 81, 86, 91, 96],
         cents: [-0.8, 1.1, 6.8, 3.2, 6.4, 3.3, 2.3, 5.0, -0.3, 3.5, 4.5, 4.3, 3.8, 5.1, 3.8],
         hardAbove: 0.055)
+}
+
+extension SampledInstrument {
+    private static func solo(_ name: String, _ roots: [Int], _ cents: [Double]? = nil) -> Self {
+        Self(prefix: name, roots: roots, cents: cents ?? Array(repeating: 0, count: roots.count), hardAbove: 2)
+    }
+
+    static let library: [(Instrument, Self)] = [
+        (.ep, .electricPiano), (.piano, .piano),
+        (.bass, solo("bass", [31,36,40,45,49], [-23,-19,-13,6,4])),
+        (.cello, solo("cello", [43,50,53,57,60,64,67])),
+        (.viola, solo("viola", [55,62,65,69,72,76,79,83])),
+        (.flute, solo("flute", [60,64,69,72,76,81,84,88,93])),
+        (.reed, solo("reed", [53,58,62,65,70,74,77,82,86])),
+        (.harp, solo("harp", [45,48,55,59,65,69,72,76,79], [-6,-3,-8,-15,-1,-11,-12,-12,-4])),
+        (.wood, solo("wood", [55,59,65,72,79,83,89])),
+        (.organ, solo("organ", [42,48,54,60,66,72,78,84])),
+        (.upright, solo("upright", [45,53,61,69,77,85], [-14,-3,1,3,4,14])),
+        (.shaker, solo("shaker", [60])), (.bongo, solo("bongo", [60]))
+    ]
 }
 
 /// Holds one instrument's decoded notes for the audio thread. Filled once from another thread
@@ -60,7 +80,7 @@ final class SampleBank {
         var root = 0
         for i in 1..<instrument.roots.count
         where abs(Double(instrument.roots[i]) - midi) < abs(Double(instrument.roots[root]) - midi) { root = i }
-        let index = root * instrument.layers + (velocity >= instrument.hardAbove ? 1 : 0)
+        let index = root * instrument.layers + (instrument.layers > 1 && velocity >= instrument.hardAbove ? 1 : 0)
         let semitones = midi - Double(instrument.roots[root]) - instrument.cents[root] / 100
         return (index, pow(2, semitones / 12) * slots[index].rate / sampleRate)
     }

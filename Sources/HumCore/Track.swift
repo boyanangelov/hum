@@ -6,6 +6,8 @@ public enum Track: Int, CaseIterable, Identifiable, Sendable {
     // New cases are appended: raw values are persisted and used by hum-render.
     case ambient, lofi, piano, pulse, drone, dream, chill, downtempo, acoustic
 
+    case berlin, jazz, classical, tape, tokyo, space, organic, dub, library, glitch, nordic, bossa
+
     public var id: Int { rawValue }
 
     public var title: String {
@@ -19,6 +21,18 @@ public enum Track: Int, CaseIterable, Identifiable, Sendable {
         case .chill: "Chill"
         case .downtempo: "Downtempo"
         case .acoustic: "Acoustic"
+        case .berlin: "Berlin"
+        case .jazz: "Jazz Room"
+        case .classical: "Neoclassical"
+        case .tape: "Tape"
+        case .tokyo: "Tokyo"
+        case .space: "Space"
+        case .organic: "Organic"
+        case .dub: "Dub"
+        case .library: "Library"
+        case .glitch: "Glitch"
+        case .nordic: "Nordic"
+        case .bossa: "Bossa"
         }
     }
 
@@ -33,6 +47,18 @@ public enum Track: Int, CaseIterable, Identifiable, Sendable {
         case .chill: "Grand piano, soft beats, vinyl"
         case .downtempo: "Syncopated drums, soft electric piano"
         case .acoustic: "Fingerpicked nylon strings, soft backing"
+        case .berlin: "Analog sequences, four on the floor"
+        case .jazz: "Upright trio, brushed swing"
+        case .classical: "Piano and cello in triple time"
+        case .tape: "Dusty keys, half-time beat"
+        case .tokyo: "Pentatonic harp and flute"
+        case .space: "Granular clouds, drifting organ"
+        case .organic: "Marimba, hand drums in 6/8"
+        case .dub: "Offbeat organ, deep bass, echo"
+        case .library: "Chamber strings and clarinet"
+        case .glitch: "Broken beats, tiny electronic cuts"
+        case .nordic: "Open piano, long bowed strings"
+        case .bossa: "Nylon guitar, syncopated shaker"
         }
     }
 
@@ -47,6 +73,18 @@ public enum Track: Int, CaseIterable, Identifiable, Sendable {
         case .chill: "sun.haze"
         case .downtempo: "waveform.path"
         case .acoustic: "guitars"
+        case .berlin: "waveform.path"
+        case .jazz: "music.quarternote.3"
+        case .classical: "pianokeys"
+        case .tape: "recordingtape"
+        case .tokyo: "moon.haze"
+        case .space: "sparkles"
+        case .organic: "leaf"
+        case .dub: "speaker.wave.3"
+        case .library: "books.vertical"
+        case .glitch: "waveform.badge.plus"
+        case .nordic: "snowflake"
+        case .bossa: "sun.horizon"
         }
     }
 
@@ -68,7 +106,7 @@ public enum Track: Int, CaseIterable, Identifiable, Sendable {
             TrackParams(padLevel: 0.22, chordInst: .piano, melodyInst: .piano, melodyDensity: 0.7,
                         drums: .none, arp: false, bassPlucked: false, bassLevel: 0.45,
                         swing: 0, tempoScale: 0.9, minBpm: 42, maxBpm: 84, crackle: 0,
-                        chordBars: 2, brightness: 0.9, wobble: 0, reverbScale: 1.05, gain: 2.65)
+                        chordBars: 2, brightness: 0.9, wobble: 0, reverbScale: 1.05, gain: 2.52)
         case .pulse:
             TrackParams(padLevel: 0.6, chordInst: nil, melodyInst: .bell, melodyDensity: 0.35,
                         drums: .house, arp: true, bassPlucked: true, bassLevel: 1.1,
@@ -98,12 +136,75 @@ public enum Track: Int, CaseIterable, Identifiable, Sendable {
             TrackParams(padLevel: 0.22, chordInst: .nylon, melodyInst: nil, melodyDensity: 0,
                         drums: .none, arp: false, bassPlucked: false, bassLevel: 0.24,
                         swing: 0, tempoScale: 0.9, minBpm: 40, maxBpm: 80, crackle: 0,
-                        chordBars: 2, brightness: 0.9, wobble: 0, reverbScale: 0.75, gain: 2.78)
+                        chordBars: 2, brightness: 0.9, wobble: 0, reverbScale: 0.75, gain: 2.55)
+        case .berlin:
+            TrackParams(padLevel: 0.52, chordInst: nil, melodyInst: .arp, melodyDensity: 0.6,
+                        drums: .house, arp: false, bassPlucked: true, bassLevel: 1.25,
+                        swing: 0, tempoScale: 1.42, minBpm: 94, maxBpm: 124, crackle: 0,
+                        chordBars: 2, brightness: 0.88, wobble: 0, reverbScale: 0.72, gain: 0.74)
+        case .jazz:
+            TrackParams(padLevel: 0.24, chordInst: nil, melodyInst: .reed, melodyDensity: 0.6,
+                        drums: .none, arp: false, bassPlucked: false, bassLevel: 0.32,
+                        swing: 0.22, tempoScale: 1.1, minBpm: 62, maxBpm: 104, crackle: 0,
+                        chordBars: 1, brightness: 1, wobble: 0, reverbScale: 0.75, gain: 1.38)
+        case .classical:
+            TrackParams(padLevel: 0.29, chordInst: nil, melodyInst: .viola, melodyDensity: 0.6,
+                        drums: .none, arp: false, bassPlucked: false, bassLevel: 0.38,
+                        swing: 0, tempoScale: 1.08, minBpm: 54, maxBpm: 94, crackle: 0,
+                        chordBars: 1, brightness: 0.91, wobble: 0, reverbScale: 1.15, gain: 1.85)
+        case .tape:
+            TrackParams(padLevel: 0.55, chordInst: nil, melodyInst: .ep, melodyDensity: 0.6,
+                        drums: .downtempo, arp: false, bassPlucked: true, bassLevel: 1,
+                        swing: 0.12, tempoScale: 0.87, minBpm: 54, maxBpm: 82, crackle: 0.8,
+                        chordBars: 2, brightness: 0.58, wobble: 0.006, reverbScale: 0.9, gain: 1.34)
+        case .tokyo:
+            TrackParams(padLevel: 0.54, chordInst: nil, melodyInst: .flute, melodyDensity: 0.6,
+                        drums: .none, arp: false, bassPlucked: false, bassLevel: 0.55,
+                        swing: 0, tempoScale: 0.96, minBpm: 50, maxBpm: 90, crackle: 0,
+                        chordBars: 2, brightness: 0.9, wobble: 0, reverbScale: 1.14, gain: 1.35)
+        case .space:
+            TrackParams(padLevel: 1, chordInst: nil, melodyInst: .bell, melodyDensity: 0.6,
+                        drums: .none, arp: false, bassPlucked: false, bassLevel: 0.96,
+                        swing: 0, tempoScale: 0.64, minBpm: 32, maxBpm: 62, crackle: 0,
+                        chordBars: 4, brightness: 0.72, wobble: 0, reverbScale: 1.6, gain: 1.04)
+        case .organic:
+            TrackParams(padLevel: 0.36, chordInst: nil, melodyInst: .wood, melodyDensity: 0.6,
+                        drums: .none, arp: false, bassPlucked: false, bassLevel: 0.7,
+                        swing: 0, tempoScale: 1.14, minBpm: 58, maxBpm: 98, crackle: 0,
+                        chordBars: 1, brightness: 1, wobble: 0, reverbScale: 0.85, gain: 1.03)
+        case .dub:
+            TrackParams(padLevel: 0.38, chordInst: nil, melodyInst: .ep, melodyDensity: 0.6,
+                        drums: .downtempo, arp: false, bassPlucked: true, bassLevel: 1.65,
+                        swing: 0.06, tempoScale: 0.94, minBpm: 58, maxBpm: 84, crackle: 0,
+                        chordBars: 2, brightness: 0.76, wobble: 0, reverbScale: 1, gain: 1.42)
+        case .library:
+            TrackParams(padLevel: 0.24, chordInst: nil, melodyInst: .reed, melodyDensity: 0.6,
+                        drums: .none, arp: false, bassPlucked: false, bassLevel: 0.35,
+                        swing: 0, tempoScale: 0.9, minBpm: 48, maxBpm: 80, crackle: 0,
+                        chordBars: 2, brightness: 0.86, wobble: 0, reverbScale: 1, gain: 1.75)
+        case .glitch:
+            TrackParams(padLevel: 0.5, chordInst: nil, melodyInst: .arp, melodyDensity: 0.6,
+                        drums: .none, arp: false, bassPlucked: false, bassLevel: 0.88,
+                        swing: 0.085, tempoScale: 1.22, minBpm: 72, maxBpm: 112, crackle: 0,
+                        chordBars: 1, brightness: 1.15, wobble: 0, reverbScale: 0.85, gain: 1.34)
+        case .nordic:
+            TrackParams(padLevel: 0.66, chordInst: nil, melodyInst: .viola, melodyDensity: 0.6,
+                        drums: .none, arp: false, bassPlucked: false, bassLevel: 0.69,
+                        swing: 0, tempoScale: 0.74, minBpm: 38, maxBpm: 70, crackle: 0,
+                        chordBars: 2, brightness: 0.68, wobble: 0, reverbScale: 1.35, gain: 1.35)
+        case .bossa:
+            TrackParams(padLevel: 0.21, chordInst: nil, melodyInst: .flute, melodyDensity: 0.6,
+                        drums: .none, arp: false, bassPlucked: false, bassLevel: 0.38,
+                        swing: 0, tempoScale: 1.27, minBpm: 72, maxBpm: 110, crackle: 0,
+                        chordBars: 1, brightness: 1.06, wobble: 0, reverbScale: 0.72, gain: 1.72)
         }
     }
 }
 
-enum Instrument: Int { case bell, ep, piano, arp, nylon }
+enum Instrument: Int, CaseIterable {
+    case bell, ep, piano, arp, nylon, cello, viola, bass, flute, reed, harp, wood, organ, upright, shaker, bongo
+    case kalimba, analog, vibraphone, brush, steel, felt, wurli
+}
 enum DrumKit: Int { case none, lofi, house, downtempo }
 
 extension Track {
@@ -119,6 +220,8 @@ extension Track {
     var echoMix: Double {
         switch self {
         case .ambient, .dream, .drone: 0.32
+        case .dub: 0.68
+        case .space, .tokyo: 0.44
         case .pulse: 0.18
         default: 0.12
         }
