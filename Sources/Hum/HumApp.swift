@@ -18,38 +18,97 @@ struct MenuView: View {
     @EnvironmentObject var player: Player
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(spacing: 10) {
             header
 
-            section("Mode", detail: player.mode.band)
             HStack(spacing: 6) {
                 ForEach(Mode.allCases) { m in
                     Chip(symbol: m.symbol, title: m.title, selected: player.mode == m) { player.mode = m }
                 }
             }
+            Text(player.mode.band)
+                .font(.caption2).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, -4)
 
-            section("Track", detail: player.track.subtitle)
-            HStack {
-                Menu {
-                    ForEach(Track.allCases) { t in
-                        Button { player.select(t) } label: {
-                            Label(t.title, systemImage: t == player.track ? "checkmark" : t.symbol)
+            card {
+                HStack(spacing: 8) {
+                    Menu {
+                        ForEach(Track.allCases) { t in
+                            Button { player.select(t) } label: {
+                                Label(t.title, systemImage: t == player.track ? "checkmark" : t.symbol)
+                            }
+                        }
+                    } label: { Label(player.track.title, systemImage: player.track.symbol).frame(maxWidth: .infinity, alignment: .leading) }
+                    Menu(player.track.variationName(player.variation)) {
+                        ForEach(0..<6, id: \.self) { i in
+                            Button(player.track.variationName(i)) { player.choose(i) }
                         }
                     }
-                } label: { Label(player.track.title, systemImage: player.track.symbol) }
-                Menu(player.track.variationName(player.variation)) {
-                    ForEach(0..<6, id: \.self) { i in
-                        Button(player.track.variationName(i)) { player.choose(i) }
+                    .fixedSize()
+                    Button { player.shuffle() } label: { Image(systemName: "shuffle") }
+                        .help("New arrangement of this track")
+                }
+                .controlSize(.regular)
+                Text(player.track.subtitle).font(.caption).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                Divider()
+
+                HStack(spacing: 8) {
+                    Image(systemName: "wand.and.stars").foregroundStyle(player.exploring ? Color.accentColor : .secondary)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Auto").font(.callout.weight(.medium))
+                        Text("New track and layers every 5–8 min")
+                            .font(.caption2).foregroundStyle(.secondary)
                     }
+                    Spacer()
+                    if player.exploring {
+                        Button { player.nextVariation() } label: {
+                            Label("Next", systemImage: "forward.fill").labelStyle(.titleAndIcon)
+                        }
+                        .controlSize(.small)
+                        .help("Skip to the next variation now")
+                        .disabled(!player.isPlaying)
+                    }
+                    Toggle("Auto", isOn: $player.exploring)
+                        .toggleStyle(.switch).labelsHidden().controlSize(.small)
                 }
             }
 
-            HStack {
-                Button { player.shuffle() } label: { Label("Shuffle", systemImage: "shuffle") }
-                    .help("New arrangement of this track")
-                Toggle("Auto", isOn: $player.exploring)
-                    .toggleStyle(.button)
-                    .help("Every 5–8 minutes, move to a related track and a new mix of sound layers")
+            card {
+                HStack {
+                    Label("Sound layers", systemImage: "cloud.rain")
+                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Spacer()
+                    Button { player.shuffleLayers() } label: { Label("Shuffle", systemImage: "shuffle") }
+                        .buttonStyle(.borderless).controlSize(.small)
+                        .help("Shuffle the sound layers")
+                }
+                layer(1, $player.nature, $player.natureLevel)
+                layer(2, $player.second, $player.level2)
+                layer(3, $player.third, $player.level3)
+            }
+
+            card {
+                slider("Volume", "speaker.wave.2", $player.volume)
+                slider("Music", "music.note", $player.musicLevel)
+                slider("Noise", "wind", $player.ambience)
+                slider("Modulation", "waveform.path.ecg", $player.intensity)
+            }
+
+            HStack(spacing: 10) {
+                Image(systemName: "timer").foregroundStyle(.secondary)
+                Menu(player.timerEnd == nil ? "Session timer" : "Timer running") {
+                    ForEach([25, 50, 90, 120], id: \.self) { m in
+                        Button("\(m) minutes") { player.startTimer(minutes: m) }
+                    }
+                    if player.timerEnd != nil {
+                        Divider()
+                        Button("Cancel timer") { player.cancelTimer() }
+                    }
+                }
+                .menuStyle(.borderlessButton).fixedSize()
                 Spacer()
                 Menu {
                     Button("Save current mix") { player.favourite() }
@@ -65,54 +124,9 @@ struct MenuView: View {
                         }
                     }
                 } label: { Label("Favourites", systemImage: "star") }
-                .fixedSize()
+                .menuStyle(.borderlessButton).fixedSize()
             }
-            .controlSize(.small)
-
-            HStack(alignment: .firstTextBaseline) {
-                Text("SOUND LAYERS").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-                Spacer()
-                Text("Choose up to three").font(.caption2).foregroundStyle(.secondary)
-                Button { player.shuffleLayers() } label: { Image(systemName: "shuffle") }
-                    .buttonStyle(.borderless)
-                    .controlSize(.small)
-                    .help("Shuffle the sound layers")
-                    .accessibilityLabel("Shuffle sound layers")
-            }
-            .padding(.bottom, -6)
-            VStack(spacing: 5) {
-                layer(1, $player.nature, $player.natureLevel)
-                layer(2, $player.second, $player.level2)
-                layer(3, $player.third, $player.level3)
-            }
-
-            Divider()
-
-            VStack(spacing: 6) {
-                slider("Volume", "speaker.wave.2", $player.volume)
-                slider("Music", "music.note", $player.musicLevel)
-                slider("Noise", "wind", $player.ambience)
-                slider("Modulation", "waveform.path.ecg", $player.intensity)
-            }
-
-            Divider()
-
-            HStack {
-                Image(systemName: "timer").foregroundStyle(.secondary).frame(width: 18)
-                Text("Session").font(.callout)
-                Spacer()
-                Menu(player.timerEnd == nil ? "Off" : "Running") {
-                    ForEach([25, 50, 90, 120], id: \.self) { m in
-                        Button("\(m) minutes") { player.startTimer(minutes: m) }
-                    }
-                    if player.timerEnd != nil {
-                        Divider()
-                        Button("Cancel timer") { player.cancelTimer() }
-                    }
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-            }
+            .font(.callout)
 
             HStack {
                 Toggle("Launch at login", isOn: $player.launchAtLogin)
@@ -125,6 +139,7 @@ struct MenuView: View {
                     .help("Release version and UTC build timestamp")
                 Button("Quit") { NSApp.terminate(nil) }
                     .keyboardShortcut("q")
+                    .buttonStyle(.borderless)
                     .font(.caption)
             }
         }
@@ -142,19 +157,21 @@ struct MenuView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 14) {
             Button(action: player.toggle) {
                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 18, weight: .semibold))
-                    .frame(width: 44, height: 44)
-                    .background(Circle().fill(Color.accentColor))
+                    .font(.system(size: 20, weight: .semibold))
+                    .frame(width: 52, height: 52)
+                    .background(Circle().fill(LinearGradient(colors: [Color.accentColor, Color.accentColor.opacity(0.7)],
+                                                             startPoint: .top, endPoint: .bottom)))
                     .foregroundStyle(.white)
+                    .shadow(color: Color.accentColor.opacity(player.isPlaying ? 0.5 : 0), radius: 8)
             }
             .buttonStyle(.plain)
             .keyboardShortcut(.space, modifiers: [])
 
             VStack(alignment: .leading, spacing: 2) {
-                Text("\(player.mode.title) · \(player.track.title)").font(.headline)
+                Text("\(player.mode.title) · \(player.track.title)").font(.title3.weight(.semibold))
                 Text(player.track.variationName(player.variation) + (player.exploring ? " · Auto" : ""))
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -167,21 +184,24 @@ struct MenuView: View {
         }
     }
 
-    private func section(_ title: String, detail: String) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(title.uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-            Spacer()
-            Text(detail).font(.caption2).foregroundStyle(.secondary)
-        }
-        .padding(.bottom, -6)
+    private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) { content() }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.05)))
     }
 
     private func layer(_ number: Int, _ scene: Binding<NatureSound>, _ level: Binding<Double>) -> some View {
         HStack(spacing: 10) {
-            Menu(scene.wrappedValue.title) {
+            Menu {
                 ForEach(NatureSound.allCases) { item in
-                    Button(item.title) { scene.wrappedValue = item }
+                    Button { scene.wrappedValue = item } label: {
+                        Label(item.title, systemImage: item == scene.wrappedValue ? "checkmark" : item.symbol)
+                    }
                 }
+            } label: {
+                Label(scene.wrappedValue.title, systemImage: scene.wrappedValue.symbol)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(width: 158)
             .accessibilityLabel("Sound layer \(number), \(scene.wrappedValue.title)")

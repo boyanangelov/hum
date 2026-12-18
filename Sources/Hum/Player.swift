@@ -261,6 +261,22 @@ final class Player: ObservableObject {
         shuffle()
     }
 
+    /// Moves to a related track with a new arrangement and a new mix of sound layers.
+    private func advance() {
+        let options = track.neighbours.filter { $0 != track && !recent.contains($0) }
+        if let next = options.randomElement() { select(next) } else { shuffle() }
+        shuffleLayers()
+    }
+
+    /// Skips ahead now, with the same dip as an automatic change, then restarts the Auto timer.
+    func nextVariation() {
+        exploreWork?.cancel()
+        synth.transitionLevel = 0.25
+        let change = DispatchWorkItem { [weak self] in self?.advance() }
+        exploreWork = change
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: change)
+    }
+
     private func scheduleExplore() {
         exploreWork?.cancel()
         synth.transitionLevel = 1
@@ -271,9 +287,7 @@ final class Player: ObservableObject {
             self.synth.transitionLevel = 0.25
             let change = DispatchWorkItem { [weak self] in
                 guard let self, self.exploring, self.isPlaying else { return }
-                let options = self.track.neighbours.filter { $0 != self.track && !self.recent.contains($0) }
-                if let next = options.randomElement() { self.select(next) } else { self.shuffle() }
-                self.shuffleLayers()
+                self.advance()
             }
             self.exploreWork = change
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5, execute: change)
